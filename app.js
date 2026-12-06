@@ -17,6 +17,7 @@ const CDN = {
   autotable: 'https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js'
 };
 const SEVILLA = [37.3891, -5.9845];
+const CENTROS = { '3225': [37.3886, -5.9953] }; // Sevilla: Plaza Nueva
 
 /* ================== Utilidades ================== */
 const $ = (s, el = document) => el.querySelector(s);
@@ -229,6 +230,11 @@ function endpoint(code, label) {
   if (t === 'n') {
     const m = new Map(); let la = 0, lo = 0, k = 0;
     NET.stops.forEach((s, i) => { if (String(s[4]) === v) { m.set(i, { w: 0, m: 0 }); la += NET.lat[i]; lo += NET.lon[i]; k++; } });
+    if (k > 60) {
+      // Ciudad grande: usar el centro (si no, "Sevilla" sería cualquier parada de la ciudad, incluso en las afueras)
+      const c = CENTROS[v] || [la / k, lo / k];
+      return { access: Router.accessFromPoint(NET, c[0], c[1], 1100), label: (label || nucName(v)) + ' (centro)', kind: 'c', lat: c[0], lon: c[1], big: true };
+    }
     return { access: m, label: label || nucName(v), kind: 'n', lat: k ? la / k : null, lon: k ? lo / k : null };
   }
   if (t === 's') {
@@ -369,8 +375,8 @@ async function runPlan(O, D, fecha, from, ahora, out, rid) {
   let opts = Router.plan(NET, day.D, A.access, B.access, from, { options: 5 });
   const title = `${A.label} → ${B.label}`;
   const favKey = O.code + '>' + D.code;
-  const direct = A.lat != null && B.lat != null && A.kind !== 'n' && B.kind !== 'n' ? dist(A.lat, A.lon, B.lat, B.lon) : null;
-  out.innerHTML = `<div class="card"><div class="hdr"><div class="grow"><h2>${esc(title)}</h2><div class="small muted">${dateLabel(fecha)} · salida desde las ${fmt(from)}</div></div><span id="star"></span></div><div id="opts"></div><div class="actions" id="acts"></div></div><div id="extra"></div>${dataFooter(fecha)}`;
+  const direct = A.lat != null && B.lat != null && A.kind !== 'n' && B.kind !== 'n' && !A.big && !B.big ? dist(A.lat, A.lon, B.lat, B.lon) : null;
+  out.innerHTML = `<div class="card"><div class="hdr"><div class="grow"><h2>${esc(title)}</h2><div class="small muted">${dateLabel(fecha)} · salida desde las ${fmt(from)}</div>${A.big || B.big ? `<div class="info small">Para ${esc([A, B].filter(x => x.big).map(x => x.label.replace(' (centro)', '')).join(' y '))} calculo hasta el centro. Escribe una calle, barrio, parada o sitio para afinar.</div>` : ''}</div><span id="star"></span></div><div id="opts"></div><div class="actions" id="acts"></div></div><div id="extra"></div>${dataFooter(fecha)}`;
   $('#star', out).appendChild(starBtn('rutas', { key: favKey, label: title, q: { o: O.code, ol: O.code.startsWith('p:') ? A.label : '', d: D.code, dl: D.code.startsWith('p:') ? B.label : '' } }));
   const list = $('#opts', out);
   const walkOnly = direct != null && direct < 2200 ? Router.walkMin(direct) : null;
@@ -386,7 +392,7 @@ async function runPlan(O, D, fecha, from, ahora, out, rid) {
   const pdf = document.createElement('button'); pdf.className = 'btn sm'; pdf.textContent = '⬇︎ PDF'; pdf.onclick = () => pdfRuta(title, dateLabel(fecha), opts).catch(e => toast(e.message));
   const sh = document.createElement('button'); sh.className = 'btn sm'; sh.textContent = 'Compartir'; sh.onclick = () => share(title);
   if (opts.length) $('#acts', out).append(more, pdf, sh);
-  if (A.kind === 'n' && B.kind === 'n') $('#extra', out).innerHTML = `<div class="card small"><a href="#/directos?${qs({ o: O.code.slice(2), d: D.code.slice(2) })}">Ver todos los buses directos del Consorcio entre ${esc(A.label)} y ${esc(B.label)} (horario oficial) ›</a></div>`;
+  if (O.code.startsWith('n:') && D.code.startsWith('n:')) $('#extra', out).innerHTML = `<div class="card small"><a href="#/directos?${qs({ o: O.code.slice(2), d: D.code.slice(2) })}">Ver todos los buses directos del Consorcio entre ${esc(A.label)} y ${esc(B.label)} (horario oficial) ›</a></div>`;
 }
 function legLabel(l) { const r = NET.routes[l.r]; return rBadge(r); }
 function optCard(j, i, isTodayF) {

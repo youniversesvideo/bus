@@ -1,6 +1,6 @@
 // Service worker: la app funciona sin conexión con lo último consultado.
-const VERSION = 'v3';
-const SHELL = ['./', './index.html', './app.js', './router.js', './manifest.webmanifest', './icon.svg'];
+const VERSION = 'v6';
+const SHELL = ['./', './index.html', './app.js?v=6', './router.js?v=6', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open('shell-' + VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -19,7 +19,7 @@ self.addEventListener('fetch', e => {
   }
   // App, datos y API del Consorcio: primero red, si falla, caché
   if (url.origin === location.origin || url.hostname === 'api.ctan.es') {
-    e.respondWith(fetch(req).then(r => put(url.origin === location.origin && !url.pathname.includes('/data/') ? 'shell' : 'data', req, r))
+    e.respondWith(fetch(req, { cache: 'no-cache' }).then(r => put(url.origin === location.origin && !url.pathname.includes('/data/') ? 'shell' : 'data', req, r))
       .catch(() => caches.match(req, { ignoreSearch: url.origin === location.origin })));
     return;
   }
