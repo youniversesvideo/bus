@@ -45,7 +45,7 @@ async function api(path, { ttl = 0 } = {}) {
 const loaded = {};
 function loadScript(src) { return loaded[src] ||= new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => { delete loaded[src]; rej(new Error('No se pudo cargar una librería (¿sin conexión?)')); }; document.head.appendChild(s); }); }
 function loadCss(href) { return loaded[href] ||= new Promise(res => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; l.onload = res; l.onerror = res; document.head.appendChild(l); }); }
-async function leaflet() { await Promise.all([loadCss(CDN.leafletCss), loadScript(CDN.leafletJs)]); return window.L; }
+async function getLeaflet() { await Promise.all([loadCss(CDN.leafletCss), loadScript(CDN.leafletJs)]); return window.L; }
 async function jsPDF() { await loadScript(CDN.jspdf); await loadScript(CDN.autotable); return window.jspdf.jsPDF; }
 const toMin = t => { const m = /^(\d{1,2}):(\d{2})/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
 const fmt = m => String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(((m % 60) + 60) % 60).padStart(2, '0');
@@ -435,7 +435,7 @@ function timeline(j, A, B) {
 }
 async function drawJourney(el, j, A, B, rid) {
   try {
-    const L = await leaflet(); if (rid !== renderId || !el.isConnected) return;
+    const L = await getLeaflet(); if (rid !== renderId || !el.isConnected) return;
     const map = L.map(el, { zoomControl: false, attributionControl: true }); tiles(L, map); L.control.zoom({ position: 'topright' }).addTo(map);
     const pts = [];
     const ll = i => [NET.lat[i], NET.lon[i]];
@@ -560,7 +560,7 @@ async function viewLineaCtas(id, q, rid) {
   if (tab === 'mapa') {
     body.innerHTML = `<div class="card"><div class="map" id="map"></div><div class="small muted legend" style="margin-top:8px"><span>━ Ida</span><span>┅ Vuelta</span><span>● Parada (tócala)</span></div></div>`;
     try {
-      const L = await leaflet(); if (rid !== renderId) return;
+      const L = await getLeaflet(); if (rid !== renderId) return;
       const map = L.map('map'); tiles(L, map);
       const poly = a => (a || []).map(e => String(Array.isArray(e) ? e[0] : e).split(',').slice(0, 2).map(Number)).filter(p => p.length === 2 && p.every(isFinite) && p[0]);
       const c = '#' + (color || '0b7a55'); const layers = [];
@@ -638,7 +638,7 @@ async function viewLineaGtfs(key, q, rid) {
   if (tab === 'mapa') {
     body.innerHTML = `<div class="card"><div class="map" id="map"></div></div>`;
     try {
-      const L = await leaflet(); if (rid !== renderId) return;
+      const L = await getLeaflet(); if (rid !== renderId) return;
       const map = L.map('map'); tiles(L, map); const c = routeColor(r); const all = [];
       dirs.forEach((d, i) => { const pts = d.canon.s.map(s => [NET.lat[s], NET.lon[s]]); all.push(...pts); L.polyline(pts, { color: c, weight: i === di ? 6 : 3, opacity: i === di ? .9 : .45, dashArray: i === di ? null : '6 8' }).addTo(map); });
       C.s.forEach(s => L.circleMarker([NET.lat[s], NET.lon[s]], { radius: 6, color: '#fff', weight: 2, fillColor: c, fillOpacity: 1 }).addTo(map).bindPopup(`<b>${esc(stopName(s))}</b><br><a href="#/parada/${esc(NET.stops[s][0])}">Próximas salidas</a>`));
@@ -681,7 +681,7 @@ async function viewParadas(q, rid) {
   if (view === 'mapa') {
     $('#s').closest('.field').hidden = true;
     $('#body').innerHTML = `<div class="card" style="padding:8px"><div class="map" id="map" style="height:62vh"></div><div class="small muted legend" style="margin:8px 4px 0">${Object.keys(MODE).map(m => `<span><span class="pin" style="display:inline-block;width:10px;height:10px;border-width:2px;background:${MODE[m].color};vertical-align:-1px"></span> ${MODE[m].short}</span>`).join('')}</div></div>`;
-    const L = await leaflet(); if (rid !== renderId) return;
+    const L = await getLeaflet(); if (rid !== renderId) return;
     const map = L.map('map').setView(SEVILLA, 15); tiles(L, map);
     const layer = L.layerGroup().addTo(map);
     const draw = () => {
@@ -742,7 +742,7 @@ async function viewParada(key, q, rid) {
       + (routes.size ? `<h3>Líneas que paran aquí</h3><div class="chips">${[...routes].map(ri => NET.routes[ri]).sort((a, b) => a.n.localeCompare(b.n, 'es', { numeric: true })).map(r => `<a href="${r.f === 'ctas' ? '#/linea/' + esc(r.id) : '#/l/' + encodeURIComponent(r.k)}" style="text-decoration:none">${rBadge(r)}</a>`).join('')}</div>` : '');
   } catch (e) { $('#sv').innerHTML = `<div class="note">${esc(e.message)}</div>`; }
   try {
-    const L = await leaflet(); if (rid !== renderId) return;
+    const L = await getLeaflet(); if (rid !== renderId) return;
     const map = L.map('map').setView([la, lo], 17); tiles(L, map);
     sibs.forEach(j => L.circleMarker([NET.lat[j], NET.lon[j]], { radius: 9, color: '#fff', weight: 3, fillColor: MODE[stopModes(j)[0] || 'bus'].color, fillOpacity: 1 }).addTo(map));
     nearby.forEach(([j]) => L.circleMarker([NET.lat[j], NET.lon[j]], { radius: 6, color: '#fff', weight: 2, fillColor: MODE[stopModes(j)[0] || 'bus'].color, fillOpacity: .8 }).addTo(map).bindPopup(`<a href="#/parada/${esc(NET.stops[j][0])}">${esc(stopName(j))}</a>`));
