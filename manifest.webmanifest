@@ -1,11 +1,11 @@
 {
-  "name": "Bus Metropolitano Sevilla (no oficial)",
+  "name": "Bus Sevilla · rutas y horarios (no oficial)",
   "short_name": "Bus Sevilla",
-  "description": "Horarios, paradas y trayectos de los buses metropolitanos del área de Sevilla",
-  "start_url": "./#/viaje",
+  "description": "Rutas combinadas de Consorcio, TUSSAM, Metro y Cercanías en el área de Sevilla",
+  "start_url": "./#/ruta",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#f4f6f5",
+  "background_color": "#eef2f0",
   "theme_color": "#0b7a55",
   "lang": "es",
   "icons": [

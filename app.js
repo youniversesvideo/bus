@@ -1,0 +1,814 @@
+'use strict';
+/* Bus Sevilla (no oficial) — rutas combinadas, líneas, paradas, mapas y PDF.
+ * Datos: API abierta del Consorcio (api.ctan.es) en directo + data/ (GTFS de Consorcio, TUSSAM, Metro y Renfe
+ * procesados a diario por .github/workflows/datos.yml).
+ */
+
+/* ================== Configuración ================== */
+const CONSORCIO = 1;
+const API = `https://api.ctan.es/v1/Consorcios/${CONSORCIO}/`;
+const OFICIAL = 'https://siu.ctas.ctan.es/';
+const DATA = 'data/';
+const H = 3600e3, DAY = 24 * H;
+const CDN = {
+  leafletCss: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css',
+  leafletJs: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js',
+  jspdf: 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',
+  autotable: 'https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js'
+};
+const SEVILLA = [37.3891, -5.9845];
+
+/* ================== Utilidades ================== */
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const norm = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ ]+/g, ' ').replace(/\s+/g, ' ').trim();
+function nice(s) {
+  s = String(s ?? '').trim().replace(/\s+/g, ' ');
+  if (!s || s !== s.toUpperCase()) return s;
+  return s.toLowerCase().replace(/(^|[\s(\-\/.,])(\p{L})/gu, (m, p, c) => p + c.toUpperCase()).replace(/(\s)(De|Del|La|Las|Los|El|Y|En|A)(?=\s)/g, (m, s2, w) => s2 + w.toLowerCase());
+}
+const store = {
+  get(k, def = null) { try { const v = localStorage.getItem('ctas.' + k); return v == null ? def : JSON.parse(v); } catch { return def; } },
+  set(k, v) { try { localStorage.setItem('ctas.' + k, JSON.stringify(v)); } catch { } }
+};
+const mem = new Map();
+async function api(path, { ttl = 0 } = {}) {
+  if (ttl) { const c = store.get('api:' + path); if (c && Date.now() - c.t < ttl) return c.d; }
+  if (mem.has(path)) return mem.get(path);
+  const p = fetch(API + path).then(async r => { const t = await r.text(); if (!r.ok) { if (r.status === 404) return {}; throw new Error('Error ' + r.status + ' del servidor'); } return t.trim() ? JSON.parse(t) : {}; });
+  mem.set(path, p); p.catch(() => mem.delete(path));
+  const d = await p; if (ttl) store.set('api:' + path, { t: Date.now(), d }); return d;
+}
+const loaded = {};
+function loadScript(src) { return loaded[src] ||= new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => { delete loaded[src]; rej(new Error('No se pudo cargar una librería (¿sin conexión?)')); }; document.head.appendChild(s); }); }
+function loadCss(href) { return loaded[href] ||= new Promise(res => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; l.onload = res; l.onerror = res; document.head.appendChild(l); }); }
+async function leaflet() { await Promise.all([loadCss(CDN.leafletCss), loadScript(CDN.leafletJs)]); return window.L; }
+async function jsPDF() { await loadScript(CDN.jspdf); await loadScript(CDN.autotable); return window.jspdf.jsPDF; }
+const toMin = t => { const m = /^(\d{1,2}):(\d{2})/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
+const fmt = m => String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(((m % 60) + 60) % 60).padStart(2, '0');
+const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
+const isoDate = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const isoToday = () => isoDate(new Date());
+const parseIso = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const validT = t => t && /\d:\d\d/.test(t);
+function dist(a, b, c, d) { const R = 6371e3, r = Math.PI / 180; const x = Math.sin((c - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin((d - b) * r / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); }
+const fmtDist = m => m < 1000 ? Math.round(m / 10) * 10 + ' m' : (m / 1000).toFixed(1).replace('.', ',') + ' km';
+const fmtDur = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ' ' + String(m % 60).padStart(2, '0') : ''}`;
+function toast(msg) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2600); }
+const spinner = (txt = 'Cargando…') => `<div class="loading"><div class="spinner"></div>${esc(txt)}</div>`;
+const gdir = (lat, lon) => `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}&travelmode=walking`;
+const WEEK = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+function dateLabel(iso) {
+  const t = isoToday(); if (iso === t) return 'Hoy';
+  const d = parseIso(iso), tm = new Date(); tm.setDate(tm.getDate() + 1); if (iso === isoDate(tm)) return 'Mañana';
+  return `${WEEK[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1}`;
+}
+const isDark = () => matchMedia('(prefers-color-scheme: dark)').matches;
+function tiles(L, map) {
+  L.tileLayer(`https://{s}.basemaps.cartocdn.com/${isDark() ? 'dark_all' : 'rastertiles/voyager'}/{z}/{x}/{y}{r}.png`, { maxZoom: 20, subdomains: 'abcd', attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · © CARTO' }).addTo(map);
+}
+
+/* ================== Modos de transporte ================== */
+const ICON = {
+  bus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 11h14M8 21v-4M16 21v-4"/></svg>',
+  tram: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="3"/><path d="M9 2h6M12 2v4M6 12h12M8 22l2-4M16 22l-2-4"/></svg>',
+  metro: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19V6l7 8 7-8v13"/></svg>',
+  rail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="3" width="12" height="14" rx="3"/><path d="M6 10h12M9 21l-2 0M15 21h2M8 17l-2 4M16 17l2 4"/></svg>',
+  walk: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13" cy="4" r="2"/><path d="M10 22l2-7 3 3v6M8 12l2-4 4 1 2 4M10 8l-2 6"/></svg>'
+};
+ICON.urb = ICON.bus;
+const MODE = {
+  bus: { label: 'Bus Consorcio', short: 'Consorcio', color: '#0b7a55', op: 'ctas' },
+  urb: { label: 'Bus urbano TUSSAM', short: 'TUSSAM', color: '#c8102e', op: 'tussam' },
+  tram: { label: 'Tranvía Metrocentro', short: 'Tranvía', color: '#7a1fa2', op: 'tussam' },
+  metro: { label: 'Metro de Sevilla', short: 'Metro', color: '#00843d', op: 'metro' },
+  rail: { label: 'Cercanías Renfe', short: 'Cercanías', color: '#d9001b', op: 'renfe' }
+};
+const BIT = { bus: 1, urb: 2, tram: 4, metro: 8, rail: 16 };
+const modesOf = mask => Object.keys(BIT).filter(m => mask & BIT[m]);
+const routeColor = r => r && r.c && /^[0-9a-f]{6}$/i.test(r.c) ? '#' + r.c : MODE[r?.m]?.color || 'var(--pri)';
+const routeTc = r => r && r.tc && /^[0-9a-f]{6}$/i.test(r.tc) ? '#' + r.tc : '#fff';
+const rBadge = (r, big) => `<span class="badge" style="--c:${routeColor(r)};--tc:${routeTc(r)}">${ICON[r.m] || ''}${esc(r.n || '?')}</span>`;
+const modeChip = m => `<span class="mode" style="background:${MODE[m].color}" title="${esc(MODE[m].label)}">${ICON[m]}</span>`;
+
+/* ================== Días / frecuencias (API Consorcio) ================== */
+const FREQ = { LV: 'LMXJV', SA: 'S', S: 'S', DF: 'DF', SADF: 'SDF', SDF: 'SDF', V: 'V', LVSDF: 'LMXJVSDF', LD: 'LMXJVSD', LVSA: 'LMXJVS', LS: 'LMXJVS', L: 'L', LJ: 'LMXJ', MV: 'MXJV', MJ: 'MXJ', D: 'D', F: 'F' };
+const WD = ['D', 'L', 'M', 'X', 'J', 'V', 'S'];
+const DAY_NAMES = { L: 'lunes', M: 'martes', X: 'miércoles', J: 'jueves', V: 'viernes', S: 'sábado', D: 'domingo', F: 'festivo' };
+const DAY_OPTS = [['hoy', 'Hoy'], ['manana', 'Mañana'], ['L', 'Lunes'], ['M', 'Martes'], ['X', 'Miércoles'], ['J', 'Jueves'], ['V', 'Viernes'], ['S', 'Sábado'], ['D', 'Domingo'], ['F', 'Festivo'], ['*', 'Todos los días']];
+function dayLetter(v) { if (v === 'hoy' || !v) return WD[new Date().getDay()]; if (v === 'manana') return WD[(new Date().getDay() + 1) % 7]; return v; }
+const isToday = v => !v || v === 'hoy';
+function runs(code, day) { if (day === '*') return true; const set = FREQ[String(code || '').toUpperCase().replace(/[^A-Z]/g, '')]; return set ? set.includes(day) : true; }
+const freqName = code => S.freqs.get(String(code || '').toUpperCase())?.nombre || code;
+const dayOptions = sel => DAY_OPTS.map(([v, l]) => `<option value="${v}" ${v === sel ? 'selected' : ''}>${l}${v === 'hoy' ? ' (' + DAY_NAMES[dayLetter('hoy')] + ')' : ''}</option>`).join('');
+
+/* ================== Datos del Consorcio (API) ================== */
+const S = { lineas: [], linea: new Map(), nucleos: [], nucleo: new Map(), paradas: [], parada: new Map(), freqs: new Map() };
+function lineLabel(l) { const m = /^\s*([A-Z]{1,3}-?\d{1,4}[A-Z]?)\b/.exec(l?.nombre || ''); return m ? m[1] : (l?.codigo || '?'); }
+function lineTitle(l) { const t = (l?.nombre || '').replace(/^\s*[A-Z]{1,3}-?\d{1,4}[A-Z]?\s*/, ''); return t || l?.nombre || ''; }
+const badge = (l, color) => `<span class="badge"${color ? ` style="--c:#${esc(color)}"` : ''}>${ICON.bus}${esc(lineLabel(l))}</span>`;
+async function loadBase() {
+  const [l, n, p, a] = await Promise.all([api('lineas', { ttl: DAY }), api('nucleos', { ttl: DAY }), api('paradas/', { ttl: DAY }), api('abreviaturas?lang=ES', { ttl: 7 * DAY })]);
+  S.lineas = (l.lineas || []).sort((x, y) => lineLabel(x).localeCompare(lineLabel(y), 'es', { numeric: true }));
+  S.lineas.forEach(x => { x._s = norm(lineLabel(x) + ' ' + x.codigo + ' ' + x.nombre + ' ' + x.operadores + ' consorcio'); S.linea.set(String(x.idLinea), x); });
+  S.nucleos = n.nucleos || []; S.nucleos.forEach(x => { x.nombre = x.nombre.trim(); S.nucleo.set(String(x.idNucleo), x); });
+  S.paradas = p.paradas || []; S.paradas.forEach(x => S.parada.set(String(x.idParada), x));
+  (a.abreviaturas || []).forEach(x => S.freqs.set(String(x.acronimo).toUpperCase(), x));
+}
+const nucName = id => nice(S.nucleo.get(String(id))?.nombre || NET?.nucleos?.[id]?.[0] || '');
+
+/* ================== Red multimodal (data/) ================== */
+let META = null, NET = null, netP = null; const DAYS = new Map();
+async function loadNet() {
+  return netP ||= (async () => {
+    META = await (await fetch(DATA + 'meta.json', { cache: 'no-cache' })).json();
+    const v = encodeURIComponent(META.generated || '');
+    const raw = await (await fetch(DATA + 'network.json?v=' + v)).json();
+    NET = Router.prepareNetwork(raw);
+    NET.routeByKey = new Map(NET.routes.map((r, i) => [r.k, i]));
+    NET.ctasRoute = new Map(NET.routes.map((r, i) => [r, i]).filter(([r]) => r.f === 'ctas').map(([r, i]) => [r.id, i]));
+    NET.sNorm = NET.stops.map(s => norm(s[1]));
+    // Agrupar paradas con el mismo nombre y modo a < 250 m (las dos aceras, andenes…)
+    const grp = new Int32Array(NET.n).fill(-1), byName = new Map();
+    NET.stops.forEach((s, i) => { const k = NET.sNorm[i] + '|' + s[5]; (byName.get(k) || byName.set(k, []).get(k)).push(i); });
+    for (const ids of byName.values()) for (const i of ids) { if (grp[i] >= 0) continue; grp[i] = i; for (const j of ids) if (grp[j] < 0 && dist(NET.lat[i], NET.lon[i], NET.lat[j], NET.lon[j]) < 250) grp[j] = i; }
+    NET.grp = grp;
+    return NET;
+  })().catch(e => { netP = null; throw e; });
+}
+function dateFile(iso) {
+  if (META.days[iso]) return { file: META.days[iso], iso, est: META.estimated?.[iso] || [] };
+  // Fuera del rango generado: mismo día de la semana más cercano
+  const wd = parseIso(iso).getDay(); const cands = Object.keys(META.days).filter(d => parseIso(d).getDay() === wd).sort();
+  const pick = cands.reverse().find(d => d <= iso) || cands[cands.length - 1];
+  return pick ? { file: META.days[pick], iso: pick, est: ['todo'], fallback: true } : null;
+}
+async function loadDay(iso) {
+  await loadNet();
+  const df = dateFile(iso); if (!df) throw new Error('No hay horarios para esa fecha');
+  if (!DAYS.has(df.file)) DAYS.set(df.file, fetch(DATA + df.file + '.json').then(r => { if (!r.ok) throw new Error('No se pudieron cargar los horarios'); return r.json(); }).then(tt => Router.prepareDay(tt, NET)).catch(e => { DAYS.delete(df.file); throw e; }));
+  const D = await DAYS.get(df.file); return { D, ...df };
+}
+const stopName = i => NET.stops[i][1];
+const stopModes = i => modesOf(NET.stops[i][5]);
+const stopKeyToIdx = k => { if (/^\d+$/.test(k)) k = 'c' + k; return NET.byKey.get(k); };
+
+/* ================== Búsqueda de lugares ================== */
+function score(text, q) {
+  if (text === q) return 0; if (text.startsWith(q)) return 1; if ((' ' + text).includes(' ' + q)) return 2; if (text.includes(q)) return 3;
+  const ws = q.split(' '); if (ws.length > 1 && ws.every(w => text.includes(w))) return 4; return -1;
+}
+function searchLocal(q) {
+  q = norm(q); if (q.length < 2) return [];
+  const nucs = Object.entries(NET.nucleos).map(([id, [n, z]]) => [score(norm(n), q), id, n, z]).filter(x => x[0] >= 0).sort((a, b) => a[0] - b[0] || a[2].length - b[2].length).slice(0, 4)
+    .map(([, id, n, z]) => ({ type: 'n', code: 'n:' + id, label: n, sub: 'Localidad · zona ' + z, ico: '🏘️' }));
+  const seen = new Set(), st = [];
+  const cand = [];
+  for (let i = 0; i < NET.n; i++) { const s = score(NET.sNorm[i], q); if (s >= 0) cand.push([s, i]); }
+  cand.sort((a, b) => a[0] - b[0] || NET.sNorm[a[1]].length - NET.sNorm[b[1]].length);
+  for (const [, i] of cand) { const g = NET.grp[i]; if (seen.has(g)) continue; seen.add(g); st.push(i); if (st.length >= 7) break; }
+  const stops = st.map(i => ({ type: 's', code: 's:' + NET.stops[i][0], label: stopName(i), sub: stopModes(i).map(m => MODE[m].short).join(' · ') + (NET.stops[i][4] ? ' · ' + nucName(NET.stops[i][4]) : ''), modes: stopModes(i) }));
+  return nucs.concat(stops);
+}
+let geoCtl = null;
+async function searchAddress(q) {
+  if (norm(q).length < 4) return [];
+  geoCtl?.abort(); geoCtl = new AbortController();
+  const u = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=5&lat=${SEVILLA[0]}&lon=${SEVILLA[1]}&bbox=-6.75,36.85,-5.25,37.85`;
+  try {
+    const r = await fetch(u, { signal: geoCtl.signal }); const j = await r.json();
+    return (j.features || []).map(f => { const p = f.properties, [lon, lat] = f.geometry.coordinates;
+      const label = [p.name || [p.street, p.housenumber].filter(Boolean).join(' ')].filter(Boolean)[0] || p.city;
+      const sub = [p.name && p.street ? p.street + (p.housenumber ? ' ' + p.housenumber : '') : '', p.city || p.county].filter(Boolean).join(', ');
+      return { type: 'p', code: `p:${lat.toFixed(5)},${lon.toFixed(5)}`, label, sub: sub || 'Dirección', ico: '📍' }; }).filter(x => x.label);
+  } catch { return []; }
+}
+function autocomplete(input, onPick, { withAddress = true } = {}) {
+  const box = document.createElement('div'); box.className = 'ac-list'; box.hidden = true; input.parentElement.appendChild(box);
+  let items = [], addr = [], idx = -1, timer = null;
+  const all = () => items.concat(addr);
+  const row = (it, i) => `<button type="button" class="ac-item ${i === idx ? 'on' : ''}" data-i="${i}"><span class="ac-ico">${it.modes ? it.modes.map(m => `<span style="color:${MODE[m].color};display:inline-flex;width:16px">${ICON[m]}</span>`).slice(0, 2).join('') : it.ico}</span><span><b>${esc(it.label)}</b><small>${esc(it.sub)}</small></span></button>`;
+  const render = () => {
+    const L = all(); let h = '', i = 0;
+    const sec = (t, arr) => { if (arr.length) { h += `<div class="ac-sec">${t}</div>`; arr.forEach(it => h += row(it, i++)); } };
+    sec('Localidades', items.filter(x => x.type === 'n')); sec('Paradas y estaciones', items.filter(x => x.type === 's')); sec('Direcciones y lugares', addr);
+    box.innerHTML = h; box.hidden = !L.length;
+  };
+  const pick = it => { input.value = it.label; items = []; addr = []; box.hidden = true; onPick(it); };
+  input.addEventListener('input', () => {
+    items = NET ? searchLocal(input.value) : []; addr = []; idx = -1; render(); onPick(null);
+    clearTimeout(timer); if (withAddress) timer = setTimeout(async () => { const q = input.value; const a = await searchAddress(q); if (input.value === q) { addr = a; render(); } }, 450);
+  });
+  input.addEventListener('keydown', e => {
+    if (box.hidden) return; const L = all();
+    if (e.key === 'ArrowDown') { idx = Math.min(L.length - 1, idx + 1); render(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { idx = Math.max(0, idx - 1); render(); e.preventDefault(); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (L.length) pick(L[Math.max(0, idx)]); }
+    else if (e.key === 'Escape') box.hidden = true;
+  });
+  box.addEventListener('mousedown', e => { e.preventDefault(); const b = e.target.closest('.ac-item'); if (b) pick(all()[+b.dataset.i]); });
+  input.addEventListener('blur', () => setTimeout(() => box.hidden = true, 200));
+}
+function locate() {
+  return new Promise((res, rej) => {
+    if (!navigator.geolocation) return rej(new Error('Tu navegador no permite la ubicación'));
+    navigator.geolocation.getCurrentPosition(p => res(p.coords), e => rej(new Error(e.code === 1 ? 'Permiso de ubicación denegado' : 'No se pudo obtener tu ubicación')), { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+  });
+}
+function nearestStops(lat, lon, n = 25, filter) {
+  const out = [];
+  for (let i = 0; i < NET.n; i++) { if (filter && !filter(i)) continue; out.push([i, dist(lat, lon, NET.lat[i], NET.lon[i])]); }
+  return out.sort((a, b) => a[1] - b[1]).slice(0, n);
+}
+
+/* Origen/destino → conjunto de paradas con minutos andando */
+function endpoint(code, label) {
+  const [t, v] = [code.slice(0, 1), code.slice(2)];
+  if (t === 'n') {
+    const m = new Map(); let la = 0, lo = 0, k = 0;
+    NET.stops.forEach((s, i) => { if (String(s[4]) === v) { m.set(i, { w: 0, m: 0 }); la += NET.lat[i]; lo += NET.lon[i]; k++; } });
+    return { access: m, label: label || nucName(v), kind: 'n', lat: k ? la / k : null, lon: k ? lo / k : null };
+  }
+  if (t === 's') {
+    const i = stopKeyToIdx(v); if (i == null) return null;
+    const g = NET.grp[i]; const m = Router.accessFromPoint(NET, NET.lat[i], NET.lon[i], 700);
+    for (let j = 0; j < NET.n; j++) if (NET.grp[j] === g) m.set(j, { w: 0, m: 0 });
+    return { access: m, label: label || stopName(i), kind: 's', lat: NET.lat[i], lon: NET.lon[i], stop: i };
+  }
+  if (t === 'p') {
+    const [la, lo] = v.split(',').map(Number);
+    let m = Router.accessFromPoint(NET, la, lo, 1000);
+    if (m.size < 3) m = Router.accessFromPoint(NET, la, lo, 2000);
+    return { access: m, label: label || 'Punto del mapa', kind: 'p', lat: la, lon: lo };
+  }
+  return null;
+}
+
+/* ================== Favoritos ================== */
+function favs() {
+  const f = store.get('favs', { trips: [], lineas: [], paradas: [] });
+  f.rutas ||= []; f.lineas ||= []; f.paradas = (f.paradas || []).map(x => /^\d+$/.test(x) ? 'c' + x : x); f.trips ||= [];
+  return f;
+}
+function isFav(kind, key) { return favs()[kind].some(x => (x.key || x) === key); }
+function toggleFav(kind, item) { const f = favs(); const key = item.key || item; const i = f[kind].findIndex(x => (x.key || x) === key); if (i >= 0) f[kind].splice(i, 1); else f[kind].unshift(item); store.set('favs', f); return i < 0; }
+function starBtn(kind, item) {
+  const key = item.key || item;
+  const b = document.createElement('button'); b.className = 'star' + (isFav(kind, key) ? ' on' : ''); b.textContent = isFav(kind, key) ? '★' : '☆'; b.title = 'Favorito'; b.setAttribute('aria-label', 'Guardar en favoritos');
+  b.onclick = e => { e.preventDefault(); e.stopPropagation(); const on = toggleFav(kind, item); b.classList.toggle('on', on); b.textContent = on ? '★' : '☆'; toast(on ? 'Guardado en favoritos' : 'Quitado de favoritos'); };
+  return b;
+}
+async function share(title) {
+  const url = location.href;
+  try { if (navigator.share) { await navigator.share({ title, url }); return; } } catch { return; }
+  try { await navigator.clipboard.writeText(url); toast('Enlace copiado'); } catch { prompt('Copia el enlace:', url); }
+}
+
+/* ================== Router de vistas ================== */
+const main = $('#main');
+function parseHash() { const h = location.hash.replace(/^#\/?/, ''); const [path, qs] = h.split('?'); return { parts: path.split('/').filter(Boolean).map(decodeURIComponent), q: Object.fromEntries(new URLSearchParams(qs || '')) }; }
+const qs = q => new URLSearchParams(Object.entries(q).filter(([, v]) => v != null && v !== '')).toString();
+const go = (path, q) => { const s = q ? qs(q) : ''; location.hash = '#/' + path + (s ? '?' + s : ''); };
+function setHeader(title, back) { $('#title').textContent = title; document.title = title + ' · Bus Sevilla'; $('#back').hidden = !back; }
+$('#back').onclick = () => history.length > 1 ? history.back() : go('ruta');
+let renderId = 0;
+async function route() {
+  const id = ++renderId; const { parts, q } = parseHash();
+  const tab = { linea: 'lineas', l: 'lineas', parada: 'paradas', viaje: 'ruta', directos: 'ruta' }[parts[0]] || parts[0] || 'ruta';
+  $$('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
+  window.scrollTo(0, 0);
+  try {
+    if (parts[0] === 'linea' && parts[1]) await viewLineaCtas(parts[1], q, id);
+    else if (parts[0] === 'l' && parts[1]) await viewLineaGtfs(parts[1], q, id);
+    else if (parts[0] === 'parada' && parts[1]) await viewParada(parts[1], q, id);
+    else if (parts[0] === 'lineas') await viewLineas(q, id);
+    else if (parts[0] === 'paradas') await viewParadas(q, id);
+    else if (parts[0] === 'favoritos') viewFavoritos();
+    else if (parts[0] === 'directos' || (parts[0] === 'viaje' && q.o && q.d)) await viewDirectos(q, id);
+    else await viewRuta(q, id);
+  } catch (e) {
+    console.error(e);
+    if (id === renderId) main.innerHTML = `<div class="card"><div class="note">No se pudo cargar: ${esc(e.message)}</div><button class="btn" onclick="route()">Reintentar</button></div>`;
+  }
+}
+window.addEventListener('hashchange', route);
+
+/* ================== Vista: Ruta (planificador multimodal) ================== */
+async function viewRuta(q, rid) {
+  setHeader('Bus Sevilla', false);
+  main.innerHTML = `<div class="hero"><p>Consorcio · TUSSAM · Metro · Cercanías</p></div><div class="card">${spinner('Cargando la red de transporte…')}</div>`;
+  await loadNet(); if (rid !== renderId) return;
+  let O = q.o ? { code: q.o, label: q.ol || '' } : null, D = q.d ? { code: q.d, label: q.dl || '' } : null;
+  const labelOf = x => { if (!x) return ''; if (x.label) return x.label; const e = endpoint(x.code); return e?.label || ''; };
+  const dates = Object.keys(META.days).filter(d => d >= isoToday());
+  const fecha = q.f && (META.days[q.f] || q.f >= isoToday()) ? q.f : isoToday();
+  const ahora = !q.h;
+  const hora = q.h || fmt(nowMin());
+  const recent = store.get('recentRoutes', []);
+  main.innerHTML = `
+  <div class="hero"><p>Consorcio · TUSSAM · Metro · Cercanías</p></div>
+  <form class="card" id="f" autocomplete="off">
+    <div class="od">
+      <span class="dot" style="top:18px"></span><span class="vline"></span><span class="dot d" style="bottom:18px"></span>
+      <div class="field"><input type="text" id="o" placeholder="Desde: pueblo, parada o dirección" value="${esc(labelOf(O))}" aria-label="Origen"><button type="button" class="btn icon" id="lo" title="Mi ubicación" aria-label="Usar mi ubicación como origen">📍</button></div>
+      <button type="button" class="swap" id="sw" title="Intercambiar" aria-label="Intercambiar origen y destino">⇅</button>
+      <div class="field" style="margin-top:8px"><input type="text" id="d" placeholder="Hasta: ¿a dónde vas?" value="${esc(labelOf(D))}" aria-label="Destino"><button type="button" class="btn icon" id="ld" title="Mi ubicación" aria-label="Usar mi ubicación como destino">📍</button></div>
+    </div>
+    <div class="whenbar">
+      <select id="fe" aria-label="Día">${(dates.includes(fecha) ? dates : [fecha, ...dates]).map(d => `<option value="${d}" ${d === fecha ? 'selected' : ''}>${dateLabel(d)}</option>`).join('')}</select>
+      <input type="time" id="h" value="${esc(hora)}" aria-label="Hora de salida">
+    </div>
+    <div id="locmsg" class="small muted" style="margin-top:6px"></div>
+    <button class="btn pri block" style="margin-top:10px">Buscar ruta</button>
+  </form>
+  <div id="res"></div>`;
+  autocomplete($('#o'), it => O = it); autocomplete($('#d'), it => D = it);
+  $('#sw').onclick = () => { [O, D] = [D, O]; $('#o').value = labelOf(O); $('#d').value = labelOf(D); };
+  const useLoc = async which => {
+    const msg = $('#locmsg'); msg.textContent = 'Buscando tu ubicación…';
+    try { const c = await locate(); const it = { code: `p:${c.latitude.toFixed(5)},${c.longitude.toFixed(5)}`, label: 'Mi ubicación' };
+      if (which === 'o') O = it; else D = it; $('#' + which).value = it.label;
+      const [n] = nearestStops(c.latitude, c.longitude, 1); msg.textContent = n ? `Parada más cercana: ${stopName(n[0])}, a ${fmtDist(n[1])}.` : '';
+    } catch (e) { msg.textContent = e.message; }
+  };
+  $('#lo').onclick = () => useLoc('o'); $('#ld').onclick = () => useLoc('d');
+  $('#f').onsubmit = e => {
+    e.preventDefault();
+    if (!O || !D) { toast(!O ? 'Elige el origen de la lista' : 'Elige el destino de la lista'); return; }
+    const hv = $('#h').value, fv = $('#fe').value;
+    const nq = { o: O.code, ol: O.code.startsWith('p:') ? O.label : '', d: D.code, dl: D.code.startsWith('p:') ? D.label : '', f: fv === isoToday() ? '' : fv, h: fv === isoToday() && hv === fmt(nowMin()) ? '' : hv };
+    const label = `${O.label} → ${D.label}`;
+    const rec = store.get('recentRoutes', []).filter(r => r.label !== label); rec.unshift({ label, q: { o: nq.o, ol: nq.ol, d: nq.d, dl: nq.dl } }); store.set('recentRoutes', rec.slice(0, 8));
+    go('ruta', nq);
+  };
+  const res = $('#res');
+  if (O && D) { await runPlan(O, D, fecha, toMin(hora), ahora, res, rid); return; }
+  res.innerHTML = (recent.length ? `<div class="card"><h2>Recientes</h2><div class="list">${recent.map(r => `<a class="li" href="#/ruta?${esc(qs(r.q))}"><span class="ac-ico">🕘</span><span class="grow title">${esc(r.label)}</span><span class="chev">›</span></a>`).join('')}</div></div>` : '')
+    + `<div class="card"><h2>¿Cómo funciona?</h2><div class="small muted">Escribe de dónde sales y a dónde vas: un pueblo, una parada o estación, una calle o un sitio (hospital, universidad…), o usa 📍. Te propongo rutas combinando buses del Consorcio, TUSSAM, Metro y Cercanías, con los transbordos, los tramos a pie y un mapa.</div>
+      <div class="chips" style="margin-top:10px">${[['Gelves → Alcalá de Guadaíra', 'GELVES', 'ALCALÁ DE GUADAÍRA'], ['Dos Hermanas → Sevilla', 'DOS HERMANAS', 'SEVILLA']].map(([t, a, b]) => { const ia = Object.entries(NET.nucleos).find(([, v]) => norm(v[0]) === norm(a))?.[0], ib = Object.entries(NET.nucleos).find(([, v]) => norm(v[0]) === norm(b))?.[0]; return ia && ib ? `<a class="chipbtn" href="#/ruta?o=n:${ia}&d=n:${ib}">${t}</a>` : ''; }).join('')}</div></div>`
+    + dataFooter();
+}
+function dataFooter(iso) {
+  if (!META) return '';
+  const g = META.generated ? new Date(META.generated) : null;
+  const est = iso ? dateFile(iso)?.est || [] : [];
+  const lbl = { ctas: 'Consorcio', tussam: 'TUSSAM', metro: 'Metro', renfe: 'Cercanías', todo: 'todos' };
+  return `<footer class="foot">${est.length ? `<div class="note" style="text-align:left">Horario estimado para ${est.map(e => lbl[e] || e).join(', ')}: los datos oficiales aún no cubren esta fecha y se usa el último ${est.includes('todo') ? 'disponible del mismo día de la semana' : 'mismo día de la semana publicado'}.</div>` : ''}
+    Horarios actualizados ${g ? 'el ' + g.toLocaleDateString('es-ES') + ' a las ' + g.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : ''} con datos abiertos del Consorcio de Transportes, TUSSAM, Metro de Sevilla y Renfe. App no oficial: horarios programados, no en tiempo real.</footer>`;
+}
+
+async function runPlan(O, D, fecha, from, ahora, out, rid) {
+  out.innerHTML = '<div class="skel"></div><div class="skel"></div><div class="skel"></div>';
+  const A = endpoint(O.code, O.label), B = endpoint(D.code, D.label);
+  if (!A || !B) { out.innerHTML = '<div class="card note">No reconozco el origen o el destino. Vuelve a elegirlos de la lista.</div>'; return; }
+  if (!A.access.size || !B.access.size) { out.innerHTML = `<div class="card note">No hay paradas cerca de ${esc(!A.access.size ? A.label : B.label)}.</div>`; return; }
+  const day = await loadDay(fecha); if (rid !== renderId) return;
+  const isTodayF = fecha === isoToday();
+  let opts = Router.plan(NET, day.D, A.access, B.access, from, { options: 5 });
+  const title = `${A.label} → ${B.label}`;
+  const favKey = O.code + '>' + D.code;
+  const direct = A.lat != null && B.lat != null && A.kind !== 'n' && B.kind !== 'n' ? dist(A.lat, A.lon, B.lat, B.lon) : null;
+  out.innerHTML = `<div class="card"><div class="hdr"><div class="grow"><h2>${esc(title)}</h2><div class="small muted">${dateLabel(fecha)} · salida desde las ${fmt(from)}</div></div><span id="star"></span></div><div id="opts"></div><div class="actions" id="acts"></div></div><div id="extra"></div>${dataFooter(fecha)}`;
+  $('#star', out).appendChild(starBtn('rutas', { key: favKey, label: title, q: { o: O.code, ol: O.code.startsWith('p:') ? A.label : '', d: D.code, dl: D.code.startsWith('p:') ? B.label : '' } }));
+  const list = $('#opts', out);
+  const walkOnly = direct != null && direct < 2200 ? Router.walkMin(direct) : null;
+  const renderAll = () => {
+    list.innerHTML = (walkOnly != null ? `<div class="opt"><div class="sum" style="padding:12px 14px"><div class="times"><span class="walkchip" style="font-size:15px">${ICON.walk} Andando</span><span class="dur">${fmtDur(walkOnly)}</span></div><div class="small muted">${fmtDist(direct)} · <a href="https://www.google.com/maps/dir/?api=1&origin=${A.lat},${A.lon}&destination=${B.lat},${B.lon}&travelmode=walking" target="_blank" rel="noopener">abrir en Google Maps ↗</a></div></div></div>` : '')
+      + (opts.length ? opts.map((j, i) => optCard(j, i, isTodayF)).join('') : `<div class="empty">No encuentro ninguna combinación desde las ${fmt(from)} ${dateLabel(fecha).toLowerCase()}. Prueba más temprano u otro día.</div>`);
+    $$('.opt[data-i]', list).forEach(el => { $('.sum', el).onclick = () => toggleOpt(el, opts[+el.dataset.i], A, B, rid); });
+  };
+  renderAll();
+  if (opts.length) { const first = $('.opt[data-i]', list); toggleOpt(first, opts[0], A, B, rid); }
+  const more = document.createElement('button'); more.className = 'btn sm'; more.textContent = 'Más tarde ›';
+  more.onclick = () => { const last = opts[opts.length - 1]; if (!last) return; const extra = Router.plan(NET, day.D, A.access, B.access, last.dep + 1, { options: 4 }); const sigs = new Set(opts.map(o => o.sig)); const add = extra.filter(e => !sigs.has(e.sig)); if (!add.length) { toast('No hay más salidas hoy'); return; } opts = opts.concat(add); renderAll(); };
+  const pdf = document.createElement('button'); pdf.className = 'btn sm'; pdf.textContent = '⬇︎ PDF'; pdf.onclick = () => pdfRuta(title, dateLabel(fecha), opts).catch(e => toast(e.message));
+  const sh = document.createElement('button'); sh.className = 'btn sm'; sh.textContent = 'Compartir'; sh.onclick = () => share(title);
+  if (opts.length) $('#acts', out).append(more, pdf, sh);
+  if (A.kind === 'n' && B.kind === 'n') $('#extra', out).innerHTML = `<div class="card small"><a href="#/directos?${qs({ o: O.code.slice(2), d: D.code.slice(2) })}">Ver todos los buses directos del Consorcio entre ${esc(A.label)} y ${esc(B.label)} (horario oficial) ›</a></div>`;
+}
+function legLabel(l) { const r = NET.routes[l.r]; return rBadge(r); }
+function optCard(j, i, isTodayF) {
+  const wait = isTodayF ? j.dep - nowMin() : null;
+  const w = wait != null && wait >= 0 && wait < 90 ? (wait === 0 ? 'sal ahora' : `sal en ${wait} min`) : '';
+  const chips = []; j.legs.forEach((l, k) => {
+    if (l.type === 'ride') chips.push(legLabel(l));
+    else if (l.w >= 3 && (l.first || l.final)) chips.push(`<span class="walkchip">${ICON.walk}${l.w}′</span>`);
+  });
+  const firstRide = j.legs.find(l => l.type === 'ride');
+  return `<div class="opt" data-i="${i}"><button type="button" class="sum"><div class="times"><b>${fmt(j.dep)}</b><span class="muted">→</span><b>${fmt(j.arr)}</b>${j.arr >= 1440 ? '<span class="tag warn">+1 día</span>' : ''}<span class="dur">${fmtDur(j.arr - j.dep)}</span></div>
+    <div class="legs">${chips.join('<span class="sep">›</span>')}</div>
+    <div class="small muted">${w ? `<span class="when">${w}</span> · ` : ''}${j.rides === 1 ? 'Directo' : `${j.rides - 1} transbordo${j.rides > 2 ? 's' : ''}`} · ${j.walk} min a pie · sube en ${esc(stopName(firstRide.stops[0]))} a las ${fmt(firstRide.dep)}</div></button><div class="detail" hidden></div></div>`;
+}
+function toggleOpt(el, j, A, B, rid) {
+  const d = $('.detail', el); const open = d.hidden;
+  $$('.opt.open').forEach(o => { if (o !== el) { o.classList.remove('open'); $('.detail', o).hidden = true; } });
+  el.classList.toggle('open', open); d.hidden = !open;
+  if (open && !d.dataset.done) { d.dataset.done = 1; d.innerHTML = timeline(j, A, B) + `<div class="map small" id="m${Math.random().toString(36).slice(2)}"></div>`; drawJourney($('.map', d), j, A, B, rid); }
+}
+function timeline(j, A, B) {
+  let h = '<div class="tl">'; let t = j.dep;
+  const walkRow = (txt, l, link) => `<div class="st"><span class="t"></span><span class="g walk"></span><span class="b"><span class="meta">${ICON.walk.replace('<svg', '<svg style="width:15px;height:15px;vertical-align:-3px"')} ${txt}${link ? ` · <a href="${link}" target="_blank" rel="noopener">ruta a pie ↗</a>` : ''}</span></span></div>`;
+  j.legs.forEach((l, k) => {
+    if (l.type === 'walk') {
+      if (l.first) { if (l.w > 0 || A.kind !== 's') h += `<div class="st"><span class="t">${fmt(j.dep)}</span><span class="g walk start"><span class="pt" style="--lc:var(--ink)"></span></span><span class="b"><span class="nm">${esc(A.label)}</span></span></div>`; if (l.w > 0) h += walkRow(`Camina ${l.w} min${l.m ? ' (' + fmtDist(l.m) + ')' : ''} hasta ${esc(stopName(l.to))}`, l, gdir(NET.lat[l.to], NET.lon[l.to])); }
+      else if (l.final) { if (l.w > 0) h += walkRow(`Camina ${l.w} min${l.m ? ' (' + fmtDist(l.m) + ')' : ''} hasta el destino`, l, B.lat != null && B.kind === 'p' ? `https://www.google.com/maps/dir/?api=1&origin=${NET.lat[l.from]},${NET.lon[l.from]}&destination=${B.lat},${B.lon}&travelmode=walking` : ''); if (l.w > 0 || B.kind !== 's') h += `<div class="st"><span class="t">${fmt(j.arr)}</span><span class="g end walk"><span class="pt" style="--lc:var(--ink)"></span></span><span class="b"><span class="nm">${esc(B.label)}</span><span class="meta">Llegada</span></span></div>`; }
+      else h += walkRow(`Transbordo: camina ${l.w} min${l.m ? ' (' + fmtDist(l.m) + ')' : ''} hasta ${esc(stopName(l.to))}`);
+      return;
+    }
+    const r = NET.routes[l.r], c = routeColor(r);
+    const link = r.f === 'ctas' ? `#/linea/${esc(r.id)}` : `#/l/${encodeURIComponent(r.k)}`;
+    const mid = l.stops.slice(1, -1);
+    h += `<div class="st" style="--lc:${c}"><span class="t">${fmt(l.dep)}</span><span class="g start"><span class="pt"></span></span><span class="b"><span class="nm"><a href="#/parada/${esc(NET.stops[l.stops[0]][0])}" style="color:inherit">${esc(stopName(l.stops[0]))}</a></span>
+      <div style="margin:4px 0"><a href="${link}" style="text-decoration:none">${rBadge(r)}</a> <span class="small">dirección <b>${esc(l.h)}</b></span></div>
+      ${mid.length ? `<details><summary>${mid.length} parada${mid.length > 1 ? 's' : ''} · ${l.arr - l.dep} min ▾</summary><ol>${mid.map((s, x) => `<li>${fmt(l.times[x + 1])} ${esc(stopName(s))}</li>`).join('')}</ol></details>` : `<span class="meta">${l.arr - l.dep} min</span>`}</span></div>
+      <div class="st" style="--lc:${c}"><span class="t">${fmt(l.arr)}</span><span class="g end"><span class="pt"></span></span><span class="b"><span class="nm"><a href="#/parada/${esc(NET.stops[l.stops.at(-1)][0])}" style="color:inherit">${esc(stopName(l.stops.at(-1)))}</a></span><span class="meta">Bájate aquí</span></span></div>`;
+  });
+  return h + '</div>';
+}
+async function drawJourney(el, j, A, B, rid) {
+  try {
+    const L = await leaflet(); if (rid !== renderId || !el.isConnected) return;
+    const map = L.map(el, { zoomControl: false, attributionControl: true }); tiles(L, map); L.control.zoom({ position: 'topright' }).addTo(map);
+    const pts = [];
+    const ll = i => [NET.lat[i], NET.lon[i]];
+    j.legs.forEach(l => {
+      if (l.type === 'ride') {
+        const c = routeColor(NET.routes[l.r]); const line = l.stops.map(ll); pts.push(...line);
+        L.polyline(line, { color: c, weight: 6, opacity: .9 }).addTo(map);
+        l.stops.forEach((s, x) => { if (x === 0 || x === l.stops.length - 1) L.circleMarker(ll(s), { radius: 7, color: '#fff', weight: 3, fillColor: c, fillOpacity: 1 }).addTo(map).bindTooltip(stopName(s)); else L.circleMarker(ll(s), { radius: 3, color: c, weight: 1, fillColor: '#fff', fillOpacity: 1 }).addTo(map); });
+      } else {
+        const a = l.first ? (A.kind !== 'n' ? [A.lat, A.lon] : null) : ll(l.from), b = l.final ? (B.kind !== 'n' ? [B.lat, B.lon] : null) : ll(l.to);
+        if (a && b) { L.polyline([a, b], { color: '#6b7a73', weight: 4, dashArray: '2 8', lineCap: 'round' }).addTo(map); pts.push(a, b); }
+      }
+    });
+    const pin = (p, bg) => L.marker(p, { icon: L.divIcon({ className: '', html: `<div class="pin big" style="background:${bg}"></div>`, iconSize: [22, 22], iconAnchor: [11, 11] }) }).addTo(map);
+    if (A.kind !== 'n' && A.lat != null) pin([A.lat, A.lon], '#14201b');
+    if (B.kind !== 'n' && B.lat != null) pin([B.lat, B.lon], '#0b7a55');
+    if (pts.length) map.fitBounds(L.latLngBounds(pts), { padding: [24, 24] });
+  } catch (e) { el.innerHTML = `<div class="note">No se pudo cargar el mapa (${esc(e.message)}).</div>`; }
+}
+
+/* ================== Vista: directos del Consorcio (API oficial por localidades) ================== */
+function parseOD(data) {
+  const bloques = (data.bloques || []).slice(1).map(b => nice(b.nombre));
+  const nucs = (data.nucleos || []).filter(n => n.nombre); const out = [];
+  for (const r of data.horario || []) {
+    const horas = r.horas || []; const n = horas.length;
+    const nO = nucs.length >= 2 ? Math.min(+nucs[0].colspan || 1, n - 1) : null;
+    const cell = i => ({ name: bloques[i] || '', time: horas[i], min: toMin(horas[i]) });
+    const idx = horas.map((t, i) => validT(t) ? i : -1).filter(i => i >= 0); if (idx.length < 2) continue;
+    const oIdx = nO == null ? [idx[0]] : idx.filter(i => i < nO), dIdx = nO == null ? [idx[idx.length - 1]] : idx.filter(i => i >= nO);
+    if (!oIdx.length || !dIdx.length) continue;
+    const dep = cell(oIdx[0]), arr = cell(dIdx[0]); let dur = arr.min - dep.min; if (dur < 0) dur += 1440;
+    out.push({ idlinea: String(r.idlinea), codigo: r.codigo, dias: r.dias, obs: r.observaciones || '', dep, arr, origins: oIdx.map(cell), dests: dIdx.map(cell), dur });
+  }
+  return out.sort((a, b) => a.dep.min - b.dep.min);
+}
+async function viewDirectos(q, rid) {
+  setHeader('Buses directos', true);
+  const o = q.o, d = q.d, dia = q.dia || 'hoy', day = dayLetter(dia), from = toMin(q.h) ?? (isToday(dia) ? nowMin() : 0);
+  main.innerHTML = spinner('Consultando al Consorcio…');
+  const data = await api(`horarios_origen_destino?origen=${o}&destino=${d}&lang=ES`, { ttl: 6 * H }); if (rid !== renderId) return;
+  const all = parseOD(data), trips = all.filter(t => runs(t.dias, day));
+  const title = `${nucName(o)} → ${nucName(d)}`;
+  main.innerHTML = `<div class="card"><div class="hdr"><div class="grow"><h2>${esc(title)}</h2><div class="small muted">Horario oficial de buses directos del Consorcio</div></div></div>
+    <div class="row" style="margin-top:10px"><select id="dia">${dayOptions(dia)}</select><a class="btn" href="#/ruta?o=n:${esc(o)}&d=n:${esc(d)}">Ruta combinada</a></div><div id="list" style="margin-top:8px"></div><div class="actions" id="acts"></div></div>`;
+  $('#dia').onchange = e => go('directos', { o, d, dia: e.target.value });
+  if (!all.length) { $('#list').innerHTML = `<div class="empty">No hay líneas directas del Consorcio entre estas localidades. Prueba la <a href="#/ruta?o=n:${esc(o)}&d=n:${esc(d)}">ruta combinada</a>.</div>`; return; }
+  const card = t => { const l = S.linea.get(t.idlinea) || { codigo: t.codigo, nombre: t.codigo }; const wait = isToday(dia) && t.dep.min >= from ? t.dep.min - nowMin() : null;
+    return `<a class="trip ${t.dep.min < from ? 'past' : ''}" href="#/linea/${esc(t.idlinea)}?dia=${esc(dia)}"><div class="tt"><b>${esc(t.dep.time)}</b><small>${wait != null && wait < 120 ? (wait ? 'en ' + wait + ' min' : 'ahora') : ''}</small></div><div class="tb"><div>${badge(l)} <span class="small">${esc(lineTitle(l))}</span></div><div class="rt">Sale de <b>${esc(t.dep.name)}</b> → <b>${esc(t.arr.name)}</b> ${esc(t.arr.time)} <span class="muted">(${t.dur} min)</span></div><div class="meta"><span class="tag" title="${esc(freqName(t.dias))}">${esc(t.dias)}</span>${t.obs ? '<span class="tag warn">' + esc(t.obs) + '</span>' : ''}</div></div></a>`; };
+  const up = trips.filter(t => t.dep.min >= from), past = trips.filter(t => t.dep.min < from);
+  $('#list').innerHTML = (up.length ? up.map(card).join('') : '<div class="empty">No quedan más buses ese día.</div>') + (past.length ? `<details class="more"><summary>Ver ${past.length} salidas anteriores</summary>${past.map(card).join('')}</details>` : '');
+  const pdf = document.createElement('button'); pdf.className = 'btn sm'; pdf.textContent = '⬇︎ PDF'; pdf.onclick = () => pdfTabla(title, 'Buses directos del Consorcio · ' + (day === '*' ? 'todos los días' : DAY_NAMES[day]), [{ head: ['Salida', 'Línea', 'Sale de', 'Llega', 'A', 'Min', 'Días', 'Obs.'], body: trips.map(t => [t.dep.time, lineLabel(S.linea.get(t.idlinea) || { codigo: t.codigo }), t.dep.name, t.arr.time, t.arr.name, t.dur, t.dias, t.obs]) }], 'p').catch(e => toast(e.message));
+  $('#acts').append(pdf);
+}
+
+/* ================== Vista: Líneas (todas) ================== */
+async function viewLineas(q, rid) {
+  setHeader('Líneas', false);
+  main.innerHTML = spinner();
+  await loadNet().catch(() => null); if (rid !== renderId) return;
+  const op = q.op || 'todas';
+  const ops = [['todas', 'Todas'], ['ctas', 'Consorcio'], ['tussam', 'TUSSAM'], ['metro', 'Metro'], ['renfe', 'Cercanías']];
+  const items = [];
+  S.lineas.forEach(l => items.push({ op: 'ctas', href: `#/linea/${l.idLinea}`, badge: badge(l), title: lineTitle(l), sub: String(l.operadores || '').replace(/,\s*$/, ''), s: l._s, sort: lineLabel(l) }));
+  (NET?.routes || []).forEach(r => { if (r.f === 'ctas') return; items.push({ op: r.f, href: `#/l/${encodeURIComponent(r.k)}`, badge: rBadge(r), title: r.t, sub: MODE[r.m].label, s: norm(r.n + ' ' + r.t + ' ' + MODE[r.m].label + ' ' + r.f), sort: r.n }); });
+  main.innerHTML = `<div class="card"><input type="search" id="s" placeholder="Número, pueblo, calle u operador" value="${esc(q.q || '')}" aria-label="Buscar línea"><div class="hscroll" style="margin-top:10px">${ops.map(([k, t]) => `<button class="chipbtn ${k === op ? 'on' : ''}" data-op="${k}">${t}</button>`).join('')}</div><div class="small muted" style="margin-top:8px" id="cnt"></div></div><div class="card"><div class="list" id="l"></div></div>`;
+  let cur = op;
+  const draw = () => {
+    const ws = norm($('#s').value).split(' ').filter(Boolean);
+    const ls = items.filter(x => (cur === 'todas' || x.op === cur) && ws.every(w => x.s.includes(w)));
+    $('#cnt').textContent = `${ls.length} líneas`;
+    $('#l').innerHTML = ls.slice(0, 300).map(x => `<a class="li" href="${x.href}">${x.badge}<span class="grow"><span class="title">${esc(x.title)}</span><span class="sub">${esc(x.sub)}</span></span><span class="chev">›</span></a>`).join('') || '<div class="empty">Ninguna línea coincide.</div>';
+    history.replaceState(null, '', '#/lineas?' + qs({ q: $('#s').value, op: cur === 'todas' ? '' : cur }));
+  };
+  $('#s').oninput = draw;
+  $$('[data-op]').forEach(b => b.onclick = () => { cur = b.dataset.op; $$('[data-op]').forEach(x => x.classList.toggle('on', x === b)); draw(); });
+  draw();
+}
+
+/* ================== Vista: línea del Consorcio (API, tabla estilo web oficial) ================== */
+function lineGroups(hor, dir) {
+  let plans = hor.planificadores || []; const today = isoToday();
+  const act = plans.filter(p => (!p.fechaInicio || p.fechaInicio <= today) && (!p.fechaFin || p.fechaFin >= today)); if (act.length) plans = act;
+  const groups = new Map();
+  for (const p of plans) {
+    const rows = p['horario' + dir] || []; if (!rows.length) continue;
+    const bl = (p['bloques' + dir] || []).filter(b => b.tipo == null ? !/^(frecuencia|observaciones)$/i.test(b.nombre) : String(b.tipo) === '0');
+    const cols = bl.map(b => ({ n: nice(b.nombre), c: /^#[0-9a-f]{6}$/i.test(b.color || '') ? b.color : '#eeeeee' }));
+    const key = cols.map(c => c.n).join('|');
+    if (!groups.has(key)) groups.set(key, { cols, nucs: (p['nucleos' + dir] || []).map(n => ({ n: nice(n.nombre), c: +n.colspan || 1 })), rows: [], seen: new Set(), ini: p.fechaInicio, fin: p.fechaFin });
+    const g = groups.get(key);
+    for (const r of rows) { const row = { horas: r.horas || [], f: r.frecuencia ?? r.dias ?? '', obs: r.observaciones || '' }; const k = JSON.stringify(row); if (g.seen.has(k)) continue; g.seen.add(k); g.rows.push(row); }
+  }
+  const first = r => { const t = r.horas.find(validT); return t ? toMin(t) : 9999; };
+  return [...groups.values()].map(g => { g.rows.sort((a, b) => first(a) - first(b)); g.first = first; return g; });
+}
+async function viewLineaCtas(id, q, rid) {
+  const base = S.linea.get(String(id));
+  setHeader(base ? 'Línea ' + lineLabel(base) : 'Línea', true);
+  main.innerHTML = spinner('Cargando línea…');
+  const [info, hor, par] = await Promise.all([api(`lineas/${id}?lang=ES`, { ttl: DAY }), api(`horarios_lineas?linea=${id}&lang=ES`, { ttl: 6 * H }), api(`lineas/${id}/paradas`, { ttl: DAY })]);
+  if (rid !== renderId) return;
+  const l = { ...base, ...info }; const color = /^[0-9a-f]{6}$/i.test(l.color || '') ? l.color : null;
+  const tab = q.tab || 'horario', dia = q.dia || 'hoy';
+  const dirs = ['Ida', 'Vuelta'].filter(d => lineGroups(hor, d).length);
+  const dir = dirs.includes(q.dir) ? q.dir : dirs[0] || 'Ida';
+  const link = o => '#/linea/' + id + '?' + qs({ tab, dia, dir, ...o });
+  main.innerHTML = `<div class="card"><div class="hdr">${badge(l, color)}<div class="grow"><h2>${esc(lineTitle(l))}</h2><div class="small muted">Consorcio · ${esc(String(l.operadores || '').replace(/,\s*$/, ''))}${l.observaciones ? ' · ' + esc(l.observaciones) : ''}</div></div><span id="star"></span></div>
+    <div class="actions"><button class="btn sm" id="pdf">⬇︎ Horario PDF</button><button class="btn sm" id="sh">Compartir</button><a class="btn sm" href="${OFICIAL}horarios_lineas_tabla.php?linea=${esc(id)}" target="_blank" rel="noopener">Web oficial ↗</a></div></div>
+    <div class="seg"><a href="${link({ tab: 'horario' })}" class="${tab === 'horario' ? 'on' : ''}">Horario</a><a href="${link({ tab: 'paradas' })}" class="${tab === 'paradas' ? 'on' : ''}">Paradas</a><a href="${link({ tab: 'mapa' })}" class="${tab === 'mapa' ? 'on' : ''}">Mapa</a></div><div id="body"></div>`;
+  $('#star').appendChild(starBtn('lineas', String(id)));
+  $('#sh').onclick = () => share('Línea ' + lineLabel(l));
+  $('#pdf').onclick = async () => { const b = $('#pdf'); b.disabled = true; b.textContent = 'Generando…'; try { await pdfLineaCtas(l, hor); } catch (e) { toast(e.message); } b.disabled = false; b.textContent = '⬇︎ Horario PDF'; };
+  const body = $('#body');
+  const paradas = (par.paradas || []).slice().sort((a, b) => a.sentido - b.sentido || a.orden - b.orden);
+  if (tab === 'paradas') {
+    const sent = [...new Set(paradas.map(p => p.sentido))];
+    body.innerHTML = sent.map(s => `<div class="card"><h2>${s == 1 ? 'Ida' : 'Vuelta'}</h2><div class="list">${paradas.filter(p => p.sentido === s).map((p, i) => { const sp = S.parada.get(String(p.idParada)); return `<a class="li" href="#/parada/c${esc(p.idParada)}"><span class="muted small" style="width:22px;text-align:right">${i + 1}</span><span class="grow"><span class="title">${esc(nice(p.nombre))}</span><span class="sub">${esc(nice(sp?.nucleo || ''))} · zona ${esc(sp?.idZona || p.idZona)}</span></span><span class="chev">›</span></a>`; }).join('')}</div></div>`).join('') || '<div class="card empty">Sin paradas.</div>';
+    if (l.termometroIda) body.insertAdjacentHTML('beforeend', `<div class="card"><h2>Esquema oficial</h2><a href="${esc(l.termometroIda)}" target="_blank" rel="noopener">Ida ↗</a>${l.termometroVuelta && l.tieneVuelta == 1 ? ` · <a href="${esc(l.termometroVuelta)}" target="_blank" rel="noopener">Vuelta ↗</a>` : ''}</div>`);
+    return;
+  }
+  if (tab === 'mapa') {
+    body.innerHTML = `<div class="card"><div class="map" id="map"></div><div class="small muted legend" style="margin-top:8px"><span>━ Ida</span><span>┅ Vuelta</span><span>● Parada (tócala)</span></div></div>`;
+    try {
+      const L = await leaflet(); if (rid !== renderId) return;
+      const map = L.map('map'); tiles(L, map);
+      const poly = a => (a || []).map(e => String(Array.isArray(e) ? e[0] : e).split(',').slice(0, 2).map(Number)).filter(p => p.length === 2 && p.every(isFinite) && p[0]);
+      const c = '#' + (color || '0b7a55'); const layers = [];
+      const pi = poly(l.polilineaIda).length ? poly(l.polilineaIda) : poly(l.polilinea), pv = poly(l.polilineaVuelta);
+      if (pi.length) layers.push(L.polyline(pi, { color: c, weight: 5, opacity: .85 }).addTo(map));
+      if (pv.length) layers.push(L.polyline(pv, { color: c, weight: 4, opacity: .7, dashArray: '8 8' }).addTo(map));
+      paradas.forEach(p => { const la = +p.latitud, lo = +p.longitud; if (!la) return; layers.push(L.circleMarker([la, lo], { radius: 6, color: '#fff', weight: 2, fillColor: c, fillOpacity: 1 }).addTo(map).bindPopup(`<b>${esc(nice(p.nombre))}</b><br>${p.sentido == 1 ? 'Ida' : 'Vuelta'}<br><a href="#/parada/c${esc(p.idParada)}">Próximas salidas</a> · <a href="${gdir(la, lo)}" target="_blank" rel="noopener">Cómo llegar</a>`)); });
+      if (layers.length) map.fitBounds(L.featureGroup(layers).getBounds(), { padding: [20, 20] }); else map.setView(SEVILLA, 11);
+    } catch (e) { $('#map').innerHTML = `<div class="note">No se pudo cargar el mapa (${esc(e.message)}).</div>`; }
+    return;
+  }
+  const day = dayLetter(dia), groups = lineGroups(hor, dir), now = nowMin(), view = q.v || 'tabla';
+  body.innerHTML = `<div class="card"><div class="row"><div><label class="lbl">Día</label><select id="dia">${dayOptions(dia)}</select></div>${dirs.length > 1 ? `<div><label class="lbl">Sentido</label><select id="dir">${dirs.map(d => `<option ${d === dir ? 'selected' : ''}>${d}</option>`).join('')}</select></div>` : ''}</div>
+    <div class="seg" style="margin:12px 0 0"><a href="${link({ v: 'tabla' })}" class="${view === 'tabla' ? 'on' : ''}">Tabla</a><a href="${link({ v: 'parada' })}" class="${view !== 'tabla' ? 'on' : ''}">Horas en una parada</a></div></div><div id="tbls"></div>`;
+  $('#dia').onchange = e => location.hash = link({ dia: e.target.value, v: view });
+  if ($('#dir')) $('#dir').onchange = e => location.hash = link({ dir: e.target.value, v: view });
+  const tbls = $('#tbls');
+  if (!groups.length) { tbls.innerHTML = '<div class="card empty">No hay horarios publicados para esta línea.</div>'; return; }
+  for (const g of groups) {
+    const rows = g.rows.filter(r => runs(r.f, day));
+    const card = document.createElement('div'); card.className = 'card'; tbls.appendChild(card);
+    const validity = `<div class="small muted" style="margin-bottom:8px"><b>${esc(dir)}</b>${g.ini ? ` · desde ${esc(g.ini.split('-').reverse().join('/'))}${g.fin ? ' hasta ' + esc(g.fin.split('-').reverse().join('/')) : ''}` : ''} · ${rows.length} salidas${day === '*' ? '' : ' ' + esc(DAY_NAMES[day])}</div>`;
+    if (!rows.length) { card.innerHTML = validity + '<div class="empty">No hay servicios este día.</div>'; continue; }
+    const nextIdx = isToday(dia) ? rows.findIndex(r => g.first(r) >= now) : -1;
+    if (view === 'tabla') {
+      const nucOk = g.nucs.length && g.nucs.reduce((s, n) => s + n.c, 0) === g.cols.length;
+      card.innerHTML = validity + `<div class="tblwrap"><table class="hor"><thead>${nucOk ? `<tr class="mun">${g.nucs.map(n => `<th colspan="${n.c}">${esc(n.n)}</th>`).join('')}<th rowspan="2" style="background:#d9dcdb;color:#222;vertical-align:bottom">Frecuencia</th>${g.rows.some(r => r.obs) ? '<th rowspan="2" style="background:#d9dcdb;color:#222;vertical-align:bottom">Obs.</th>' : ''}</tr>` : ''}<tr class="stp">${g.cols.map(c => `<th style="background:${c.c}">${esc(c.n)}</th>`).join('')}${nucOk ? '' : `<th>Frecuencia</th>${g.rows.some(r => r.obs) ? '<th>Obs.</th>' : ''}`}</tr></thead><tbody>${rows.map((r, i) => `<tr class="${i === nextIdx ? 'next' : ''}">${g.cols.map((c, j) => `<td class="${validT(r.horas[j]) ? '' : 'dim'}">${esc(validT(r.horas[j]) ? r.horas[j] : '–')}</td>`).join('')}<td class="f" title="${esc(freqName(r.f))}">${esc(r.f)}</td>${g.rows.some(x => x.obs) ? `<td class="small">${esc(r.obs)}</td>` : ''}</tr>`).join('')}</tbody></table></div>` + (nextIdx >= 0 ? '<div class="tiny muted" style="margin-top:6px">Resaltada: próxima salida.</div>' : '');
+      const nx = $('tr.next', card); if (nx) { const w = $('.tblwrap', card); w.scrollTop = nx.offsetTop - 80; }
+    } else {
+      const col = Math.min(+(q.c ?? 0), g.cols.length - 1);
+      card.innerHTML = validity + `<label class="lbl">Parada / punto de paso</label><select class="colsel">${g.cols.map((c, j) => `<option value="${j}" ${j === col ? 'selected' : ''}>${esc(c.n)}</option>`).join('')}</select><div class="tchips" style="margin-top:10px"></div>`;
+      const draw = j => { const ts = rows.map(r => ({ t: r.horas[j], f: r.f, o: r.obs })).filter(x => validT(x.t)).sort((a, b) => toMin(a.t) - toMin(b.t)); const ni = isToday(dia) ? ts.findIndex(x => toMin(x.t) >= now) : -1;
+        $('.tchips', card).innerHTML = ts.map((x, i) => `<span class="tchip ${i === ni ? 'next' : ''} ${ni >= 0 && i < ni ? 'past' : ''}" title="${esc(freqName(x.f) + (x.o ? ' · ' + x.o : ''))}">${esc(x.t)}${day === '*' ? ` <small>${esc(x.f)}</small>` : ''}${x.o ? '*' : ''}</span>`).join('') || '<div class="empty">Ningún bus pasa por aquí este día.</div>'; };
+      $('.colsel', card).onchange = e => draw(+e.target.value); draw(col);
+    }
+  }
+  const used = [...new Set(groups.flatMap(g => g.rows.map(r => String(r.f).toUpperCase())))].filter(Boolean);
+  tbls.insertAdjacentHTML('beforeend', `<div class="card small muted legend">${used.map(u => `<span><span class="tag">${esc(u)}</span>${esc(freqName(u))}</span>`).join(' ')}</div>`);
+}
+
+/* ================== Vista: línea TUSSAM / Metro / Cercanías (GTFS) ================== */
+function routeDirections(D, ri) {
+  const pats = D.pats.map((p, pi) => ({ ...p, pi })).filter(p => p.r === ri);
+  const by = new Map(); pats.forEach(p => { (by.get(p.h) || by.set(p.h, []).get(p.h)).push(p); });
+  return [...by.entries()].map(([h, ps]) => ({ h, pats: ps, canon: ps.slice().sort((a, b) => b.T - a.T || b.len - a.len)[0], trips: ps.reduce((a, p) => a + p.T, 0) })).sort((a, b) => b.trips - a.trips);
+}
+async function viewLineaGtfs(key, q, rid) {
+  main.innerHTML = spinner('Cargando línea…');
+  await loadNet(); const ri = NET.routeByKey.get(key);
+  if (ri == null) { main.innerHTML = '<div class="card empty">Línea no encontrada.</div>'; return; }
+  const r = NET.routes[ri];
+  setHeader((MODE[r.m].short === 'TUSSAM' ? 'Línea ' : MODE[r.m].short + ' ') + r.n, true);
+  const fecha = q.f && q.f >= isoToday() ? q.f : isoToday();
+  const day = await loadDay(fecha); if (rid !== renderId) return;
+  const dirs = routeDirections(day.D, ri);
+  const tab = q.tab || 'horario', di = Math.min(+(q.dir || 0), Math.max(0, dirs.length - 1)), dir = dirs[di];
+  const link = o => '#/l/' + encodeURIComponent(key) + '?' + qs({ tab, f: fecha === isoToday() ? '' : fecha, dir: di || '', ...o });
+  const dates = Object.keys(META.days).filter(d => d >= isoToday());
+  main.innerHTML = `<div class="card"><div class="hdr">${rBadge(r)}<div class="grow"><h2>${esc(r.t || r.n)}</h2><div class="small muted">${esc(MODE[r.m].label)}</div></div><span id="star"></span></div>
+    <div class="actions"><button class="btn sm" id="pdf">⬇︎ Horario PDF</button><button class="btn sm" id="sh">Compartir</button></div></div>
+    <div class="seg"><a href="${link({ tab: 'horario' })}" class="${tab === 'horario' ? 'on' : ''}">Horario</a><a href="${link({ tab: 'paradas' })}" class="${tab === 'paradas' ? 'on' : ''}">Paradas</a><a href="${link({ tab: 'mapa' })}" class="${tab === 'mapa' ? 'on' : ''}">Mapa</a></div>
+    <div class="card"><div class="row"><div><label class="lbl">Día</label><select id="fe">${dates.map(d => `<option value="${d}" ${d === fecha ? 'selected' : ''}>${dateLabel(d)}</option>`).join('')}</select></div>${dirs.length > 1 ? `<div><label class="lbl">Dirección</label><select id="dir">${dirs.map((d, i) => `<option value="${i}" ${i === di ? 'selected' : ''}>${esc(d.h)}</option>`).join('')}</select></div>` : ''}</div></div><div id="body"></div>`;
+  $('#star').appendChild(starBtn('lineas', 'g:' + key));
+  $('#sh').onclick = () => share(r.n + ' ' + r.t);
+  $('#fe').onchange = e => location.hash = link({ f: e.target.value === isoToday() ? '' : e.target.value });
+  if ($('#dir')) $('#dir').onchange = e => location.hash = link({ dir: e.target.value });
+  $('#pdf').onclick = () => pdfTabla(`${MODE[r.m].short} ${r.n} · ${r.t}`, dateLabel(fecha) + ' ' + fecha.split('-').reverse().join('/'), dirs.map(d => ({ title: 'Dirección ' + d.h, head: d.canon.s.map(stopName), body: Array.from({ length: d.canon.T }, (_, k) => Array.from(d.canon.times.subarray(k * d.canon.len, (k + 1) * d.canon.len)).map(fmt)) })), 'l').catch(e => toast(e.message));
+  const body = $('#body');
+  if (!dir) { body.innerHTML = `<div class="card empty">Esta línea no circula ${esc(dateLabel(fecha).toLowerCase())}.</div>`; return; }
+  const C = dir.canon;
+  if (tab === 'paradas') {
+    body.innerHTML = `<div class="card"><h2>Dirección ${esc(dir.h)}</h2><div class="list">${C.s.map((s, i) => `<a class="li" href="#/parada/${esc(NET.stops[s][0])}"><span class="muted small" style="width:22px;text-align:right">${i + 1}</span><span class="grow"><span class="title">${esc(stopName(s))}</span><span class="sub">${stopModes(s).filter(m => m !== r.m).map(m => MODE[m].short).map(x => 'Conexión ' + x).join(' · ') || '&nbsp;'}</span></span><span class="chev">›</span></a>`).join('')}</div></div>`;
+    return;
+  }
+  if (tab === 'mapa') {
+    body.innerHTML = `<div class="card"><div class="map" id="map"></div></div>`;
+    try {
+      const L = await leaflet(); if (rid !== renderId) return;
+      const map = L.map('map'); tiles(L, map); const c = routeColor(r); const all = [];
+      dirs.forEach((d, i) => { const pts = d.canon.s.map(s => [NET.lat[s], NET.lon[s]]); all.push(...pts); L.polyline(pts, { color: c, weight: i === di ? 6 : 3, opacity: i === di ? .9 : .45, dashArray: i === di ? null : '6 8' }).addTo(map); });
+      C.s.forEach(s => L.circleMarker([NET.lat[s], NET.lon[s]], { radius: 6, color: '#fff', weight: 2, fillColor: c, fillOpacity: 1 }).addTo(map).bindPopup(`<b>${esc(stopName(s))}</b><br><a href="#/parada/${esc(NET.stops[s][0])}">Próximas salidas</a>`));
+      map.fitBounds(L.latLngBounds(all), { padding: [20, 20] });
+    } catch (e) { $('#map').innerHTML = `<div class="note">No se pudo cargar el mapa (${esc(e.message)}).</div>`; }
+    return;
+  }
+  const view = q.v || 'parada', now = nowMin(), isT = fecha === isoToday();
+  body.innerHTML = `<div class="seg"><a href="${link({ v: 'parada' })}" class="${view === 'parada' ? 'on' : ''}">Horas en una parada</a><a href="${link({ v: 'tabla' })}" class="${view === 'tabla' ? 'on' : ''}">Tabla</a></div><div class="card" id="hc"></div>`;
+  const hc = $('#hc');
+  if (view === 'tabla') {
+    const rows = Array.from({ length: C.T }, (_, k) => C.times.subarray(k * C.len, (k + 1) * C.len));
+    const ni = isT ? rows.findIndex(t => t[0] >= now) : -1;
+    const other = dir.trips - C.T;
+    hc.innerHTML = `<div class="small muted" style="margin-bottom:8px">${C.T} salidas con el recorrido completo${other ? ` (+${other} con recorrido parcial: míralas en «Horas en una parada»)` : ''}.</div><div class="tblwrap"><table class="hor"><thead><tr class="stp">${C.s.map(s => `<th style="background:color-mix(in srgb,${routeColor(r)} 18%,var(--card));color:var(--ink)">${esc(stopName(s))}</th>`).join('')}</tr></thead><tbody>${rows.map((t, i) => `<tr class="${i === ni ? 'next' : ''}">${Array.from(t).map(x => `<td>${fmt(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+    const nx = $('tr.next', hc); if (nx) $('.tblwrap', hc).scrollTop = nx.offsetTop - 60;
+    return;
+  }
+  const sel = Math.min(+(q.s ?? 0), C.len - 2);
+  hc.innerHTML = `<label class="lbl">Parada</label><select id="ps">${C.s.slice(0, -1).map((s, i) => `<option value="${i}" ${i === sel ? 'selected' : ''}>${esc(stopName(s))}</option>`).join('')}</select><div class="tchips" style="margin-top:10px" id="tc"></div>`;
+  const draw = i => {
+    const sid = C.s[i]; const ts = [];
+    dir.pats.forEach(p => { const pos = p.s.indexOf(sid); if (pos < 0 || pos === p.len - 1) return; for (let k = 0; k < p.T; k++) ts.push(p.times[k * p.len + pos]); });
+    ts.sort((a, b) => a - b); const ni = isT ? ts.findIndex(t => t >= now) : -1;
+    $('#tc').innerHTML = ts.map((t, k) => `<span class="tchip ${k === ni ? 'next' : ''} ${ni >= 0 && k < ni ? 'past' : ''}">${fmt(t)}</span>`).join('') || '<div class="empty">Sin salidas.</div>';
+    const nx = $('.tchip.next'); if (nx) nx.scrollIntoView({ block: 'nearest' });
+  };
+  $('#ps').onchange = e => draw(+e.target.value); draw(sel);
+}
+
+/* ================== Vista: Paradas (búsqueda, cerca de mí, mapa) ================== */
+async function viewParadas(q, rid) {
+  setHeader('Paradas', false);
+  main.innerHTML = spinner('Cargando paradas…');
+  await loadNet(); if (rid !== renderId) return;
+  const view = q.v || 'lista';
+  main.innerHTML = `<div class="card"><div class="field"><input type="search" id="s" placeholder="Parada, estación, calle o pueblo" value="${esc(q.q || '')}" aria-label="Buscar parada"><button class="btn icon" id="near" title="Cerca de mí" aria-label="Paradas cerca de mí">📍</button></div>
+    <div class="seg" style="margin:10px 0 0"><a href="#/paradas?v=lista" class="${view === 'lista' ? 'on' : ''}">Lista</a><a href="#/paradas?v=mapa" class="${view === 'mapa' ? 'on' : ''}">Mapa</a></div><div class="small muted" id="msg" style="margin-top:8px"></div></div><div id="body"></div>`;
+  const item = (i, d) => `<a class="li" href="#/parada/${esc(NET.stops[i][0])}"><span style="display:flex;gap:3px">${stopModes(i).slice(0, 2).map(modeChip).join('')}</span><span class="grow"><span class="title">${esc(stopName(i))}</span><span class="sub">${esc(stopModes(i).map(m => MODE[m].short).join(' · '))}${NET.stops[i][4] ? ' · ' + esc(nucName(NET.stops[i][4])) : ''}${d != null ? ' · a ' + fmtDist(d) : ''}</span></span><span class="chev">›</span></a>`;
+  if (view === 'mapa') {
+    $('#s').closest('.field').hidden = true;
+    $('#body').innerHTML = `<div class="card" style="padding:8px"><div class="map" id="map" style="height:62vh"></div><div class="small muted legend" style="margin:8px 4px 0">${Object.keys(MODE).map(m => `<span><span class="pin" style="display:inline-block;width:10px;height:10px;border-width:2px;background:${MODE[m].color};vertical-align:-1px"></span> ${MODE[m].short}</span>`).join('')}</div></div>`;
+    const L = await leaflet(); if (rid !== renderId) return;
+    const map = L.map('map').setView(SEVILLA, 15); tiles(L, map);
+    const layer = L.layerGroup().addTo(map);
+    const draw = () => {
+      layer.clearLayers(); const b = map.getBounds();
+      if (map.getZoom() < 14) { $('#msg').textContent = 'Acércate para ver las paradas.'; return; }
+      $('#msg').textContent = 'Toca una parada para ver sus próximas salidas.';
+      let k = 0;
+      for (let i = 0; i < NET.n && k < 600; i++) { if (!b.contains([NET.lat[i], NET.lon[i]])) continue; k++; const m = stopModes(i)[0] || 'bus';
+        L.circleMarker([NET.lat[i], NET.lon[i]], { radius: m === 'metro' || m === 'rail' ? 8 : 6, color: '#fff', weight: 2, fillColor: MODE[m].color, fillOpacity: 1 }).addTo(layer).bindPopup(`<b>${esc(stopName(i))}</b><br>${esc(stopModes(i).map(x => MODE[x].short).join(' · '))}<br><a href="#/parada/${esc(NET.stops[i][0])}">Próximas salidas ›</a>`); }
+    };
+    map.on('moveend', draw); draw();
+    $('#near').closest('.field').hidden = true;
+    const btn = L.control({ position: 'topright' }); btn.onAdd = () => { const d = L.DomUtil.create('button', 'btn sm'); d.textContent = '📍 Mi ubicación'; d.onclick = async e => { e.stopPropagation(); try { const c = await locate(); map.setView([c.latitude, c.longitude], 16); L.circleMarker([c.latitude, c.longitude], { radius: 8, color: '#fff', weight: 3, fillColor: '#1a73e8', fillOpacity: 1 }).addTo(map); } catch (er) { toast(er.message); } }; return d; }; btn.addTo(map);
+    return;
+  }
+  const draw = () => {
+    const ws = norm($('#s').value).split(' ').filter(Boolean);
+    if (!ws.length) { $('#body').innerHTML = `<div class="card empty">Busca entre ${NET.n.toLocaleString('es-ES')} paradas y estaciones o toca 📍 para ver las cercanas.</div>`; return; }
+    const out = []; const seen = new Set();
+    for (let i = 0; i < NET.n && out.length < 80; i++) { const s = NET.sNorm[i] + ' ' + norm(nucName(NET.stops[i][4])); if (ws.every(w => s.includes(w))) out.push(i); }
+    $('#body').innerHTML = `<div class="card"><div class="list">${out.map(i => item(i)).join('') || '<div class="empty">Ninguna parada coincide.</div>'}</div></div>`;
+  };
+  $('#s').oninput = () => { draw(); history.replaceState(null, '', '#/paradas' + ($('#s').value ? '?q=' + encodeURIComponent($('#s').value) : '')); };
+  $('#near').onclick = async () => {
+    $('#msg').textContent = 'Buscando tu ubicación…';
+    try { const c = await locate(); const n = nearestStops(c.latitude, c.longitude, 30); $('#msg').textContent = 'Paradas más cercanas a ti:'; $('#body').innerHTML = `<div class="card"><div class="list">${n.map(([i, d]) => item(i, d)).join('')}</div></div>`; }
+    catch (e) { $('#msg').textContent = e.message; }
+  };
+  draw();
+}
+
+/* ================== Vista: Parada (próximas salidas de todos los operadores) ================== */
+async function viewParada(key, q, rid) {
+  setHeader('Parada', true);
+  main.innerHTML = spinner();
+  await loadNet(); if (rid !== renderId) return;
+  if (/^\d+$/.test(key)) key = 'c' + key;
+  const i = NET.byKey.get(key);
+  if (i == null) { main.innerHTML = '<div class="card empty">Parada no encontrada en los horarios actuales.</div>'; return; }
+  const la = NET.lat[i], lo = NET.lon[i], ms = stopModes(i);
+  setHeader(ms.length === 1 && (ms[0] === 'metro' || ms[0] === 'rail') ? 'Estación' : 'Parada', true);
+  const g = NET.grp[i]; const sibs = []; for (let j = 0; j < NET.n; j++) if (NET.grp[j] === g) sibs.push(j);
+  const nearby = nearestStops(la, lo, 8, j => NET.grp[j] !== g && NET.stops[j][5] & ~NET.stops[i][5]).filter(x => x[1] < 350);
+  main.innerHTML = `<div class="card"><div class="hdr"><span style="display:flex;gap:3px">${ms.map(modeChip).join('')}</span><div class="grow"><h2>${esc(stopName(i))}</h2><div class="small muted">${esc(ms.map(m => MODE[m].label).join(' · '))}${NET.stops[i][4] ? ' · ' + esc(nucName(NET.stops[i][4])) : ''}</div></div><span id="star"></span></div>
+    <div class="actions"><a class="btn sm" href="${gdir(la, lo)}" target="_blank" rel="noopener">🚶 Cómo llegar</a><a class="btn sm" href="#/ruta?o=s:${esc(key)}">Salir desde aquí</a><a class="btn sm" href="#/ruta?d=s:${esc(key)}">Ir hasta aquí</a></div></div>
+    <div class="card"><h2>Próximas salidas</h2>${sibs.length > 1 ? '<div class="tiny muted" style="margin:-6px 0 6px">Incluye las paradas con el mismo nombre en ambas aceras/andenes.</div>' : ''}<div id="sv">${spinner()}</div></div>
+    ${nearby.length ? `<div class="card"><h2>Conexiones cercanas</h2><div class="list">${nearby.map(([j, d]) => `<a class="li" href="#/parada/${esc(NET.stops[j][0])}"><span style="display:flex;gap:3px">${stopModes(j).slice(0, 2).map(modeChip).join('')}</span><span class="grow"><span class="title">${esc(stopName(j))}</span><span class="sub">a ${fmtDist(d)} andando</span></span><span class="chev">›</span></a>`).join('')}</div></div>` : ''}
+    <div class="card" style="padding:8px"><div class="map small" id="map"></div></div>`;
+  $('#star').appendChild(starBtn('paradas', key));
+  try {
+    const day = await loadDay(isoToday()); if (rid !== renderId) return;
+    const now = nowMin(), until = now + 180, rows = [], routes = new Set();
+    for (const s of sibs) { const at = day.D.at[s]; for (let k = 0; k < at.length; k += 2) { const P = day.D.pats[at[k]], pos = at[k + 1]; routes.add(P.r); if (pos === P.len - 1) continue; for (let t = 0; t < P.T; t++) { const tm = P.times[t * P.len + pos]; if (tm >= now - 1 && tm <= until) rows.push({ tm, r: P.r, h: P.h, s }); } } }
+    rows.sort((a, b) => a.tm - b.tm);
+    const shown = rows.slice(0, 40);
+    $('#sv').innerHTML = (shown.length ? `<div class="list">${shown.map(x => { const r = NET.routes[x.r], w = x.tm - now; const href = r.f === 'ctas' ? `#/linea/${esc(r.id)}` : `#/l/${encodeURIComponent(r.k)}`; return `<a class="trip" href="${href}"><div class="tt"><b>${fmt(x.tm)}</b><small>${w <= 0 ? 'ahora' : w < 60 ? 'en ' + w + ' min' : ''}</small></div><div class="tb"><div>${rBadge(r)}</div><div class="rt">hacia <b>${esc(x.h)}</b></div>${sibs.length > 1 ? `<div class="meta">${esc(stopName(x.s))}</div>` : ''}</div></a>`; }).join('')}</div>` : '<div class="empty">No hay salidas programadas en las próximas 3 horas.</div>')
+      + `<div class="tiny muted" style="margin-top:6px">Horario programado, no en tiempo real.</div>`
+      + (routes.size ? `<h3>Líneas que paran aquí</h3><div class="chips">${[...routes].map(ri => NET.routes[ri]).sort((a, b) => a.n.localeCompare(b.n, 'es', { numeric: true })).map(r => `<a href="${r.f === 'ctas' ? '#/linea/' + esc(r.id) : '#/l/' + encodeURIComponent(r.k)}" style="text-decoration:none">${rBadge(r)}</a>`).join('')}</div>` : '');
+  } catch (e) { $('#sv').innerHTML = `<div class="note">${esc(e.message)}</div>`; }
+  try {
+    const L = await leaflet(); if (rid !== renderId) return;
+    const map = L.map('map').setView([la, lo], 17); tiles(L, map);
+    sibs.forEach(j => L.circleMarker([NET.lat[j], NET.lon[j]], { radius: 9, color: '#fff', weight: 3, fillColor: MODE[stopModes(j)[0] || 'bus'].color, fillOpacity: 1 }).addTo(map));
+    nearby.forEach(([j]) => L.circleMarker([NET.lat[j], NET.lon[j]], { radius: 6, color: '#fff', weight: 2, fillColor: MODE[stopModes(j)[0] || 'bus'].color, fillOpacity: .8 }).addTo(map).bindPopup(`<a href="#/parada/${esc(NET.stops[j][0])}">${esc(stopName(j))}</a>`));
+  } catch { $('#map')?.parentElement.remove(); }
+}
+
+/* ================== Vista: Favoritos ================== */
+let installEvt = null; window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
+function viewFavoritos() {
+  setHeader('Favoritos', false);
+  const f = favs();
+  const sec = (t, html) => `<div class="card"><h2>${t}</h2><div class="list">${html || '<div class="empty small">Aún no tienes ninguno. Toca ☆ para guardar.</div>'}</div></div>`;
+  const lineItem = id => {
+    if (String(id).startsWith('g:')) { const k = id.slice(2), ri = NET?.routeByKey.get(k); if (ri == null) return ''; const r = NET.routes[ri]; return `<a class="li" href="#/l/${encodeURIComponent(k)}">${rBadge(r)}<span class="grow">${esc(r.t)}</span><span class="chev">›</span></a>`; }
+    const l = S.linea.get(String(id)); return l ? `<a class="li" href="#/linea/${esc(l.idLinea)}">${badge(l)}<span class="grow">${esc(lineTitle(l))}</span><span class="chev">›</span></a>` : '';
+  };
+  const stopItem = k => { const i = NET?.byKey.get(k); return i == null ? '' : `<a class="li" href="#/parada/${esc(k)}"><span style="display:flex;gap:3px">${stopModes(i).slice(0, 2).map(modeChip).join('')}</span><span class="grow"><span class="title">${esc(stopName(i))}</span><span class="sub">${esc(nucName(NET.stops[i][4]))}</span></span><span class="chev">›</span></a>`; };
+  main.innerHTML =
+    sec('Rutas', f.rutas.map(t => `<a class="li" href="#/ruta?${esc(qs(t.q))}"><span class="ac-ico">🧭</span><span class="grow title">${esc(t.label)}</span><span class="chev">›</span></a>`).join('') + f.trips.map(t => `<a class="li" href="#/directos?${esc(qs({ o: t.q.o, d: t.q.d }))}"><span class="ac-ico">🚌</span><span class="grow title">${esc(t.label)}</span><span class="chev">›</span></a>`).join('')) +
+    sec('Líneas', f.lineas.map(lineItem).join('')) +
+    sec('Paradas y estaciones', f.paradas.map(stopItem).join('')) +
+    `<div class="card"><h2>Instalar en el móvil</h2><div class="small muted">Se abre como una app y funciona sin conexión con lo último que consultaste.</div><div class="actions">${installEvt ? '<button class="btn pri" id="inst">Instalar app</button>' : '<span class="small">En el navegador: menú ⋮ o Compartir → «Añadir a pantalla de inicio».</span>'}</div></div>
+    <div class="card small muted">Los favoritos se guardan solo en este dispositivo.<br><br>Datos abiertos: API de la Red de Consorcios de Transporte de Andalucía, TUSSAM, Metro de Sevilla y Renfe Cercanías (GTFS). Se actualizan cada día automáticamente. Esta app no es oficial: ante cualquier duda consulta <a href="${OFICIAL}" target="_blank" rel="noopener">la web del Consorcio</a> o llama al 955 038 665.</div>`;
+  const ib = $('#inst'); if (ib) ib.onclick = async () => { installEvt.prompt(); await installEvt.userChoice; installEvt = null; viewFavoritos(); };
+}
+
+/* ================== PDF ================== */
+const safeName = s => norm(s).replace(/ /g, '-').slice(0, 60);
+function pdfHeader(doc, title, sub) { doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.text(title, 10, 12); doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(90); doc.text(sub, 10, 17.5); doc.setTextColor(0); }
+function pdfFooter(doc) { const n = doc.getNumberOfPages(), h = doc.internal.pageSize.getHeight(); for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFontSize(7); doc.setTextColor(120); doc.text(`Generado el ${new Date().toLocaleString('es-ES')} · datos abiertos del Consorcio, TUSSAM, Metro y Renfe · App no oficial · Pág. ${i}/${n}`, 10, h - 5); doc.setTextColor(0); } }
+async function pdfTabla(title, sub, sections, orient = 'l') {
+  const J = await jsPDF(); const doc = new J({ orientation: orient === 'p' ? 'portrait' : 'landscape', unit: 'mm', format: 'a4' });
+  pdfHeader(doc, title, sub); let y = 22;
+  for (const s of sections) {
+    if (s.title) { if (y > 180) { doc.addPage(); y = 14; } doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.text(s.title, 10, y + 4); y += 6; }
+    doc.autoTable({ startY: y, margin: { left: 10, right: 10 }, theme: 'grid', head: [s.head], body: s.body, headStyles: { fillColor: s.headColors ? undefined : [11, 122, 85], fontSize: 6.5, valign: 'bottom', textColor: s.headColors ? 20 : 255 },
+      styles: { fontSize: s.head.length > 14 ? 5.8 : 7.5, cellPadding: 1, halign: 'center' }, alternateRowStyles: { fillColor: [244, 248, 246] },
+      didParseCell: s.headColors ? (d => { if (d.section === 'head' && s.headColors[d.column.index]) d.cell.styles.fillColor = s.headColors[d.column.index]; }) : undefined });
+    y = doc.lastAutoTable.finalY + 6;
+  }
+  pdfFooter(doc); doc.save(`${safeName(title)}.pdf`);
+}
+const hexRgb = h => { const m = /^#?([0-9a-f]{6})$/i.exec(h || ''); if (!m) return null; const n = parseInt(m[1], 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
+async function pdfLineaCtas(l, hor) {
+  const sections = []; const used = new Set();
+  for (const dir of ['Ida', 'Vuelta']) for (const g of lineGroups(hor, dir)) {
+    g.rows.forEach(r => used.add(String(r.f).toUpperCase()));
+    sections.push({ title: `${dir}${g.ini ? `  (desde ${g.ini.split('-').reverse().join('/')}${g.fin ? ' hasta ' + g.fin.split('-').reverse().join('/') : ''})` : ''}`, head: [...g.cols.map(c => c.n), 'Frec.', 'Obs.'], headColors: [...g.cols.map(c => hexRgb(c.c) || [230, 230, 230]), [217, 220, 219], [217, 220, 219]], body: g.rows.map(r => [...g.cols.map((c, j) => validT(r.horas[j]) ? r.horas[j] : '–'), r.f, r.obs]) });
+  }
+  sections.push({ head: ['Leyenda'], body: [[[...used].filter(Boolean).map(u => `${u} = ${freqName(u)}`).join('    ')]] });
+  await pdfTabla(`Línea ${lineLabel(l)} · ${lineTitle(l)}`, String(l.operadores || '').replace(/,\s*$/, ''), sections);
+}
+async function pdfRuta(title, dayTxt, opts) {
+  const J = await jsPDF(); const doc = new J({ unit: 'mm', format: 'a4' });
+  pdfHeader(doc, title, dayTxt + ' · rutas propuestas'); let y = 24;
+  for (const j of opts) {
+    if (y > 250) { doc.addPage(); y = 14; }
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text(`${fmt(j.dep)} → ${fmt(j.arr)}  (${fmtDur(j.arr - j.dep)}, ${j.rides - 1} transbordos)`, 10, y); y += 5;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
+    for (const l of j.legs) {
+      const txt = l.type === 'ride' ? `${fmt(l.dep)}  ${MODE[NET.routes[l.r].m].short} ${NET.routes[l.r].n} (dir. ${l.h}): ${stopName(l.stops[0])} → ${stopName(l.stops.at(-1))} ${fmt(l.arr)}` : l.w ? `      a pie ${l.w} min${l.to != null ? ' hasta ' + stopName(l.to) : ''}` : '';
+      if (txt) { doc.text(doc.splitTextToSize(txt, 185), 12, y); y += 4.6; }
+    }
+    y += 4;
+  }
+  pdfFooter(doc); doc.save(`${safeName(title)}.pdf`);
+}
+
+/* ================== Arranque ================== */
+(async () => {
+  try { await loadBase(); }
+  catch (e) { console.warn('API Consorcio', e); toast('No se pudo conectar con el Consorcio; algunas funciones no estarán.'); }
+  loadNet().catch(e => console.warn('data/', e));
+  route();
+  if ('serviceWorker' in navigator && location.protocol === 'https:' && window.top === window.self) navigator.serviceWorker.register('sw.js').catch(() => { });
+})();

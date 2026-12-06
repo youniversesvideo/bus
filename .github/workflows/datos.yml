@@ -1,0 +1,39 @@
+name: Actualizar datos de horarios
+
+on:
+  schedule:
+    - cron: '17 3 * * *'     # cada día a las 03:17 UTC (04:17/05:17 en Sevilla)
+  workflow_dispatch: {}       # botón "Run workflow" para forzarlo a mano
+  push:
+    branches: [main]
+    paths: ['tools/**', '.github/workflows/datos.yml']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: datos
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Descargar GTFS y generar data/
+        run: node --max-old-space-size=4096 tools/build-data.mjs
+      - name: Publicar si hay cambios
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          if git diff --cached --quiet; then
+            echo "Sin cambios en los datos."
+          else
+            git commit -m "Datos actualizados $(date -u +%Y-%m-%d)"
+            git push
+          fi
