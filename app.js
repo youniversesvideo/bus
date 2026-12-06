@@ -321,7 +321,7 @@ async function viewRuta(q, rid) {
   main.innerHTML = `<div class="hero"><h2 class="hero-t">¿A dónde quieres ir?</h2><p>Tu ruta en transporte público por Sevilla y su área 🌿</p></div><div class="card">${spinner('Cargando la red de transporte…')}</div>`;
   await loadNet(); if (rid !== renderId) return;
   let O = q.o ? { code: q.o, label: q.ol || '' } : null, D = q.d ? { code: q.d, label: q.dl || '' } : null, V = q.v ? { code: q.v, label: q.vl || '' } : null;
-  const mode = q.m === 'llegar' ? 'llegar' : 'salir', stay = Math.max(0, +(q.vs || 0));
+  const mode = q.m === 'llegar' ? 'llegar' : q.m === 'sin' ? 'sin' : 'salir', stay = Math.max(0, +(q.vs || 0));
   const labelOf = x => { if (!x) return ''; if (x.label) return x.label; const e = endpoint(x.code); return e?.label || ''; };
   const dates = Object.keys(META.days).filter(d => d >= isoToday());
   const fecha = q.f && (META.days[q.f] || q.f >= isoToday()) ? q.f : isoToday();
@@ -339,7 +339,7 @@ async function viewRuta(q, rid) {
       <div class="fromrow"><span class="lbl" style="margin:0">Me quedo</span><select id="vs" aria-label="Tiempo en la parada intermedia">${[0, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240].map(m => `<option value="${m}" ${m === stay ? 'selected' : ''}>${m ? fmtDur(m) : 'Sin parar (solo paso)'}</option>`).join('')}</select></div>
     </div>
     <button type="button" class="linkbtn" id="vadd" ${V ? 'hidden' : ''}>＋ Añadir una parada intermedia</button>
-    <div class="seg" style="margin:10px 0 0" role="radiogroup"><button type="button" data-mo="salir" class="${mode === 'salir' ? 'on' : ''}">Salir a las</button><button type="button" data-mo="llegar" class="${mode === 'llegar' ? 'on' : ''}">Llegar antes de</button></div>
+    <div class="seg" style="margin:10px 0 0" role="radiogroup"><button type="button" data-mo="salir" class="${mode === 'salir' ? 'on' : ''}">Salir a las</button><button type="button" data-mo="llegar" class="${mode === 'llegar' ? 'on' : ''}">Llegar antes de</button><button type="button" data-mo="sin" class="${mode === 'sin' ? 'on' : ''}">Sin hora</button></div>
     <div class="whenbar">
       <select id="fe" aria-label="Día">${(dates.includes(fecha) ? dates : [fecha, ...dates]).map(d => `<option value="${d}" ${d === fecha ? 'selected' : ''}>${dateLabel(d)}</option>`).join('')}</select>
       <input type="time" id="h" value="${esc(hora)}" aria-label="Hora de salida">
@@ -350,7 +350,9 @@ async function viewRuta(q, rid) {
   <div id="res"></div>`;
   autocomplete($('#o'), it => O = it); autocomplete($('#d'), it => D = it); autocomplete($('#v'), it => V = it);
   let curMode = mode;
-  $$('[data-mo]').forEach(b => b.onclick = () => { curMode = b.dataset.mo; $$('[data-mo]').forEach(x => x.classList.toggle('on', x === b)); });
+  const syncMode = () => { $('#h').hidden = curMode === 'sin'; $('#fe').style.flex = curMode === 'sin' ? '1' : ''; };
+  $$('[data-mo]').forEach(b => b.onclick = () => { curMode = b.dataset.mo; $$('[data-mo]').forEach(x => x.classList.toggle('on', x === b)); syncMode(); });
+  syncMode();
   $('#vadd').onclick = () => { $('#viarow').hidden = false; $('#vadd').hidden = true; $('#v').focus(); };
   $('#vx').onclick = () => { V = null; $('#v').value = ''; $('#viarow').hidden = true; $('#vadd').hidden = false; };
   $('#o').addEventListener('focus', e => { if (O && O.code === 'loc') e.target.select(); });
@@ -371,7 +373,7 @@ async function viewRuta(q, rid) {
     const hv = $('#h').value, fv = $('#fe').value;
     if ($('#v').value && !V) { toast('Elige la parada intermedia de la lista'); $('#v').focus(); return; }
     if (!$('#v').value) V = null;
-    const nq = { o: O.code, ol: O.code.startsWith('p:') ? O.label : '', d: D.code, dl: D.code.startsWith('p:') ? D.label : '', v: V?.code || '', vl: V && V.code.startsWith('p:') ? V.label : '', vs: V ? $('#vs').value : '', m: curMode === 'llegar' ? 'llegar' : '', f: fv === isoToday() ? '' : fv, h: curMode === 'salir' && fv === isoToday() && hv === fmt(nowMin()) ? '' : hv };
+    const nq = { o: O.code, ol: O.code.startsWith('p:') ? O.label : '', d: D.code, dl: D.code.startsWith('p:') ? D.label : '', v: V?.code || '', vl: V && V.code.startsWith('p:') ? V.label : '', vs: V ? $('#vs').value : '', m: curMode === 'salir' ? '' : curMode, f: fv === isoToday() ? '' : fv, h: curMode === 'sin' || (curMode === 'salir' && fv === isoToday() && hv === fmt(nowMin())) ? '' : hv };
     const label = `${O.label} → ${V ? V.label + ' → ' : ''}${D.label}`;
     if (O.label !== 'Mi ubicación') { const rec = store.get('recentRoutes', []).filter(r => r.label !== label); rec.unshift({ label, q: { o: nq.o, ol: nq.ol, d: nq.d, dl: nq.dl, v: nq.v, vl: nq.vl, vs: nq.vs } }); store.set('recentRoutes', rec.slice(0, 8)); }
     else { const rec = store.get('recentDest', []).filter(r => r.code !== D.code); rec.unshift({ code: D.code, label: D.label }); store.set('recentDest', rec.slice(0, 6)); }
@@ -448,27 +450,38 @@ async function runPlan(O, D, V, stay, fecha, from, mode, ahora, out, rid) {
   const day = await loadDay(fecha); if (rid !== renderId) return;
   const isTodayF = fecha === isoToday();
   // Si es «salir ahora», incluir también las salidas de los últimos 25 min: el bus puede ir con retraso
-  const back = mode !== 'llegar' && ahora && isTodayF ? 20 : 0;
-  let opts = searchTrips(day.D, A, B, Vv, stay, Math.max(0, from - back), mode, back ? 6 : 5);
+  const back = mode === 'salir' && ahora && isTodayF ? 20 : 0;
+  const nextIso = (() => { const nd = parseIso(fecha); nd.setDate(nd.getDate() + 1); return isoDate(nd); })();
+  let opts;
+  if (mode === 'sin') {
+    // Sin hora: los últimos que han salido, los que quedan y, si quedan pocos, los primeros del día siguiente
+    const ref = isTodayF ? nowMin() : 4 * 60;
+    const past = isTodayF ? searchTrips(day.D, A, B, Vv, stay, Math.max(0, ref - 300), 'salir', 14).filter(j => j.dep < ref).slice(-2).map(j => ({ ...j, grp: 'past' })) : [];
+    const fut = searchTrips(day.D, A, B, Vv, stay, ref, 'salir', 5).filter(j => j.dep >= ref).map(j => ({ ...j, grp: 'fut' }));
+    let tom = [];
+    if (fut.length < 3) { try { const d2 = await loadDay(nextIso); tom = searchTrips(d2.D, A, B, Vv, stay, 4 * 60, 'salir', 3).map(j => ({ ...j, grp: 'tom' })); } catch { } }
+    if (rid !== renderId) return;
+    opts = past.concat(fut, tom);
+  } else opts = searchTrips(day.D, A, B, Vv, stay, Math.max(0, from - back), mode, back ? 6 : 5);
   if (back) { const past = opts.filter(j => j.dep < from), fut = opts.filter(j => j.dep >= from); opts = past.slice(-2).concat(fut.slice(0, 5)); }
   if (mode === 'llegar' && isTodayF) opts = opts.filter(j => j.dep >= nowMin() - 20);
   const title = `${A.label} → ${Vv ? Vv.label + ' → ' : ''}${B.label}`;
   const nq = { o: O.code, ol: O.code.startsWith('p:') ? A.label : '', d: D.code, dl: D.code.startsWith('p:') ? B.label : '', v: V ? V.code : '', vl: V && V.code.startsWith('p:') ? Vv.label : '', vs: V ? stay : '' };
   const favKey = O.code + '>' + (V ? V.code + '>' : '') + D.code;
   const direct = !Vv && A.lat != null && B.lat != null && A.kind !== 'n' && B.kind !== 'n' && !A.big && !B.big ? dist(A.lat, A.lon, B.lat, B.lon) : null;
-  const sub = mode === 'llegar' ? `llegada antes de las ${fmt(from)}` : `salida desde las ${fmt(from)}`;
+  const sub = mode === 'llegar' ? `llegada antes de las ${fmt(from)}` : mode === 'sin' ? (isTodayF ? 'sin hora: últimos, próximos y primeros de mañana' : 'sin hora: primeros del día') : `salida desde las ${fmt(from)}`;
   out.innerHTML = `<div class="card"><div class="hdr"><div class="grow"><h2>${esc(title)}</h2><div class="small muted">${dateLabel(fecha)} · ${sub}${Vv ? ` · ${stay ? fmtDur(stay) + ' en ' + esc(Vv.label) : 'parada en ' + esc(Vv.label)}` : ''}</div>${[A, B, Vv].some(x => x && x.big) ? `<div class="info small">Para ${esc([A, B, Vv].filter(x => x && x.big).map(x => x.label.replace(' (centro)', '')).join(' y '))} calculo hasta el centro. Escribe una calle, barrio, parada o sitio para afinar.</div>` : ''}</div><span id="star"></span></div><div class="actions" id="acts0" style="margin:0 0 8px"></div><div id="opts"></div><div class="actions" id="acts"></div></div><div id="extra"></div>${dataFooter(fecha)}`;
   $('#star', out).appendChild(starBtn('rutas', { key: favKey, label: title, q: nq }));
   const list = $('#opts', out);
   const walkOnly = direct != null && direct < 2200 ? Router.walkMin(direct) : null;
   const renderAll = () => {
     list.innerHTML = (walkOnly != null ? `<div class="opt"><div class="sum" style="padding:12px 14px"><div class="times"><span class="walkchip" style="font-size:15px">${ICON.walk} Andando</span><span class="dur">${fmtDur(walkOnly)}</span></div><div class="small muted">${fmtDist(direct)} · <a href="https://www.google.com/maps/dir/?api=1&origin=${A.lat},${A.lon}&destination=${B.lat},${B.lon}&travelmode=walking" target="_blank" rel="noopener">abrir en Google Maps ↗</a></div></div></div>` : '')
-      + (opts.length ? opts.map((j, i) => optCard(j, i, isTodayF)).join('') : `<div class="note"><b>Fuera de horario.</b> No encuentro ninguna combinación ${mode === 'llegar' ? 'que llegue antes de las ' + fmt(from) : 'desde las ' + fmt(from)} ${dateLabel(fecha).toLowerCase()}.<div id="tmw" style="margin-top:6px"></div></div>`);
+      + (opts.length ? opts.map((j, i) => (mode === 'sin' && (i === 0 || opts[i - 1].grp !== j.grp) ? `<h3 class="grp">${j.grp === 'past' ? 'Últimos que han salido hoy' : j.grp === 'tom' ? (opts.some(o => o.grp === 'fut') ? 'Y los primeros de ' : 'Hoy ya no hay más. Primeros de ') + esc(dateLabel(nextIso).toLowerCase()) : isTodayF ? 'Próximos hoy' : 'Primeros de ' + esc(dateLabel(fecha).toLowerCase())}</h3>` : '') + optCard(j, i, isTodayF && j.grp !== 'tom')).join('') : `<div class="note"><b>Fuera de horario.</b> No encuentro ninguna combinación ${mode === 'llegar' ? 'que llegue antes de las ' + fmt(from) : 'desde las ' + fmt(from)} ${dateLabel(fecha).toLowerCase()}.<div id="tmw" style="margin-top:6px"></div></div>`);
     $$('.opt[data-i]', list).forEach(el => { $('.sum', el).onclick = () => toggleOpt(el, opts[+el.dataset.i], A, B, rid); });
   };
   renderAll();
-  if (opts.length) { const firstFut = opts.findIndex(j => !(isTodayF && j.dep < nowMin())); const k = firstFut < 0 ? 0 : firstFut; toggleOpt($$('.opt[data-i]', list)[k], opts[k], A, B, rid); }
-  const late = mode !== 'llegar' && (!opts.length || opts.filter(j => j.dep >= from)[0]?.dep - from > 75);
+  if (opts.length) { const firstFut = opts.findIndex(j => j.grp === 'tom' || !(isTodayF && j.dep < nowMin())); const k = firstFut < 0 ? 0 : firstFut; toggleOpt($$('.opt[data-i]', list)[k], opts[k], A, B, rid); }
+  const late = mode === 'salir' && (!opts.length || opts.filter(j => j.dep >= from)[0]?.dep - from > 75);
   if (late || (!opts.length)) {
     $('#extra', out).insertAdjacentHTML('beforeend', taxiCard(opts.length ? '¿Tienes prisa? Pide un taxi' : 'Sin transporte público: pide un taxi'));
     if (!opts.length && mode !== 'llegar') {
@@ -483,14 +496,15 @@ async function runPlan(O, D, V, stay, fecha, from, mode, ahora, out, rid) {
   const later = btn('Más tarde ›', () => { const l = opts[opts.length - 1]; if (!l) return; if (!merge(searchTrips(day.D, A, B, Vv, stay, l.dep + 1, 'salir', 4))) toast('No hay más salidas ese día'); });
   const pdf = btn('⬇︎ PDF', () => pdfRuta(title, dateLabel(fecha), opts).catch(e => toast(e.message)));
   const sh = btn('Compartir', () => share(title));
-  if (opts.length) { $('#acts0', out).append(earlier); $('#acts', out).append(later, pdf, sh); }
+  if (opts.length) { if (mode !== 'sin') { $('#acts0', out).append(earlier); $('#acts', out).append(later); } $('#acts', out).append(pdf, sh); }
+  if (mode === 'sin' && !opts.some(j => j.grp === 'fut') && isTodayF) $('#extra', out).insertAdjacentHTML('beforeend', taxiCard('Hoy ya no hay transporte público: pide un taxi'));
   if (!V && O.code.startsWith('n:') && D.code.startsWith('n:') && !A.town && !B.town) $('#extra', out).insertAdjacentHTML('afterbegin', `<div class="card small"><a href="#/directos?${qs({ o: O.code.slice(2), d: D.code.slice(2) })}">Ver todos los buses directos del Consorcio entre ${esc(A.label)} y ${esc(B.label)} (horario oficial) ›</a></div>`);
 }
 function legLabel(l) { const r = NET.routes[l.r]; return rBadge(r); }
 function optCard(j, i, isTodayF) {
   const now = nowMin(), wait = isTodayF ? j.dep - now : null;
   const maybe = wait != null && wait < 0;
-  const w = maybe ? `salió hace ${-wait} min (puede que aún no haya pasado)` : wait != null && wait < 90 ? (wait === 0 ? 'sal ahora' : `sal en ${wait} min`) : '';
+  const w = maybe ? (-wait <= 20 ? `salió hace ${-wait} min (puede que aún no haya pasado)` : `salió hace ${fmtDur(-wait)}`) : wait != null && wait < 90 ? (wait === 0 ? 'sal ahora' : `sal en ${wait} min`) : '';
   const chips = []; j.legs.forEach(l => {
     if (l.type === 'ride') chips.push(legLabel(l));
     else if (l.type === 'via') chips.push(`<span class="viachip">📍 ${esc(l.label)}${l.stay ? ' · ' + fmtDur(l.stay) : ''}</span>`);
@@ -798,7 +812,7 @@ async function nextCard(el, ri, rid) {
     el.innerHTML = `<h2>Próximo ${noun}</h2>
       ${dirs.length > 1 ? `<select class="nx-dir" aria-label="Dirección" style="margin-bottom:8px">${dirs.map((d, i) => `<option value="${i}" ${i === di ? 'selected' : ''}>Hacia ${esc(d.h)}</option>`).join('')}</select>` : `<div class="small muted" style="margin-bottom:6px">Hacia <b>${esc(dir.h)}</b></div>`}
       <div class="field"><select class="nx-stop" aria-label="Parada">${stops.map((s2, i) => `<option value="${i}" ${i === si ? 'selected' : ''}>${esc(stopName(s2))}</option>`).join('')}</select><button class="btn icon nx-loc" title="Parada más cercana" aria-label="Elegir la parada más cercana">📍</button></div>
-      <div class="nx-list">${past.map(t => `<div class="nx past" title="Horario programado: puede que aún no haya pasado"><b>${fmt(t)}</b><span>hace ${now - t} min · ¿aún no pasó?</span></div>`).join('')}${ts.length ? ts.map((t, k) => `<div class="nx ${k === 0 ? 'first' : ''}"><b>${fmt(t)}</b><span>${t - now <= 0 ? 'ahora' : t - now < 60 ? 'en ' + (t - now) + ' min' : 'en ' + fmtDur(t - now)}</span></div>`).join('') : `<div class="note" style="width:100%"><b>Fuera de horario:</b> hoy ya no pasa ningún ${noun} por aquí. <span class="nx-tmw"></span> <a href="#/mas">🚕 Taxi</a></div>`}</div>
+      <div class="nx-list">${past.map(t => `<div class="nx past" title="Horario programado: puede que aún no haya pasado"><b>${fmt(t)}</b><span>hace ${now - t} min · ¿aún no pasó?</span></div>`).join('')}${ts.length ? ts.map((t, k) => `<div class="nx ${k === 0 ? 'first' : ''}"><b>${fmt(t)}</b><span>${t - now <= 0 ? 'ahora' : t - now < 60 ? 'en ' + (t - now) + ' min' : 'en ' + fmtDur(t - now)}</span></div>`).join('') : `<div class="note" style="width:100%"><b>Fuera de horario:</b> hoy ya no pasa ningún ${noun} por aquí${(() => { const l = timesAt(day.D, dir, sid, 0).filter(t => t < now).pop(); return l != null ? ` (el último pasó a las ${fmt(l)})` : ''; })()}. <span class="nx-tmw"></span> <a href="#/mas">🚕 Taxi</a></div>`}</div>
       <div class="tiny muted" style="margin-top:6px">Horario programado (no en tiempo real).</div>`;
     $('.nx-stop', el).onchange = e => { si = +e.target.value; draw(); };
     if ($('.nx-dir', el)) $('.nx-dir', el).onchange = e => { di = +e.target.value; si = 0; draw(); };
