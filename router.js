@@ -36,12 +36,14 @@
   }
 
   // Paradas a las que se puede llegar andando desde un punto
-  function accessFromPoint(N, la, lo, maxM = 1000) {
+  // mpm = metros por minuto (75 andando, ~230 en bici); detour = rodeo de las calles
+  function accessFromPoint(N, la, lo, maxM = 1000, mpm = WALK_M_PER_MIN, detour = DETOUR) {
     const out = new Map();
+    const dLa = maxM / 111000 + 0.001, dLo = maxM / (111000 * Math.cos(la * Math.PI / 180)) + 0.001;
     for (let i = 0; i < N.n; i++) {
-      if (Math.abs(N.lat[i] - la) > 0.012 || Math.abs(N.lon[i] - lo) > 0.015) continue;
+      if (Math.abs(N.lat[i] - la) > dLa || Math.abs(N.lon[i] - lo) > dLo) continue;
       const d = dist(la, lo, N.lat[i], N.lon[i]);
-      if (d <= maxM) out.set(i, { w: walkMin(d), m: Math.round(d) });
+      if (d <= maxM) out.set(i, { w: Math.max(1, Math.round(d * detour / mpm)), m: Math.round(d) });
     }
     return out;
   }

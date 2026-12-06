@@ -10,6 +10,8 @@ Web app para el móvil que combina **buses del Consorcio de Transportes del Áre
   - las paradas;
   - el mapa del recorrido;
   - la descarga del horario en PDF.
+- **Llegar a la parada andando o en bici**, con una distancia máxima a elegir (10–30 min) para incluir paradas más lejanas, y enlace a la ruta en bici de Google Maps.
+- **Conexiones con el resto de Andalucía**: trenes de Renfe (AVE, Larga y Media Distancia) y autobuses ALSA que pasan por el área de Sevilla. El transporte dentro de otras provincias está en preparación (la app enlaza a sus consorcios).
 - **Paradas**: buscador, «cerca de mí» y mapa. Cada parada muestra las próximas salidas de todos los operadores y las conexiones cercanas.
 - **Favoritos y recientes**: se guardan en el móvil. La app se puede instalar en la pantalla de inicio y funciona sin conexión con lo último consultado.
 
@@ -21,6 +23,7 @@ Web app para el móvil que combina **buses del Consorcio de Transportes del Áre
 | GTFS unificado del Consorcio (`api.ctan.es/v1/datos/UNIFICADO/gtfs.zip`) | Planificador |
 | GTFS TUSSAM y Metro (espejo de MobilityData del Punto de Acceso Nacional) | Planificador |
 | GTFS Renfe Cercanías (`ssl.renfe.com`, núcleo de Sevilla) | Planificador |
+| GTFS Renfe AVE/Larga/Media Distancia (`ssl.renfe.com`) y ALSA (MobilityData/NAP) | Planificador: sólo los viajes que pasan por el área de Sevilla, recortados a Andalucía |
 
 La Action `.github/workflows/datos.yml` se ejecuta **cada día** y también cuando cambias `tools/`. Hace lo siguiente:
 

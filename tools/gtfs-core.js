@@ -9,9 +9,14 @@
     ctas:   { prefix: 'c', label: 'Consorcio', route: r => r.agency_id === 'CTMAS', mode: () => 'bus' },
     tussam: { prefix: 't', label: 'TUSSAM', route: () => true, mode: r => (r.route_type === '0' ? 'tram' : 'urb') },
     metro:  { prefix: 'm', label: 'Metro', route: () => true, mode: () => 'metro' },
-    renfe:  { prefix: 'r', label: 'Cercanías', route: r => /^30T/.test(r.route_id), mode: () => 'rail', groupByShortName: true }
+    renfe:  { prefix: 'r', label: 'Cercanías', route: r => /^30T/.test(r.route_id), mode: () => 'rail', groupByShortName: true },
+    // Conexiones de Sevilla con el resto de Andalucía (sólo los viajes que pasan por el área de Sevilla)
+    renfeld: { prefix: 'l', label: 'Renfe AVE/LD/MD', route: () => true, mode: () => 'train', region: true },
+    alsa:   { prefix: 'a', label: 'ALSA', route: () => true, mode: () => 'coach', region: true }
   };
-  const MODE_BIT = { bus: 1, urb: 2, tram: 4, metro: 8, rail: 16 };
+  const MODE_BIT = { bus: 1, urb: 2, tram: 4, metro: 8, rail: 16, train: 32, coach: 64 };
+  const inSevilla = (la, lo) => la > 37.12 && la < 37.68 && lo > -6.5 && lo < -5.5;
+  const inAndalucia = (la, lo) => la > 35.9 && la < 38.8 && lo > -7.6 && lo < -1.6;
 
   // ---------- CSV ----------
   function splitLine(line) {
@@ -65,6 +70,7 @@
       let a2 = st.get(r.trip_id); if (!a2) st.set(r.trip_id, a2 = []);
       a2.push([+r.stop_sequence, r.stop_id, m, a, r.shape_dist_traveled === '' || r.shape_dist_traveled == null ? null : +r.shape_dist_traveled]);
     });
+    const allStops = cfg.region ? new Map(csv(read(name, 'stops.txt')).map(x => [x.stop_id, x])) : null;
     const usedStops = new Set();
     for (const [tid, a] of st) {
       a.sort((x, y) => x[0] - y[0]);
@@ -85,10 +91,22 @@
         const ok = a.filter(x => x[2] != null); a.length = 0; a.push(...ok);
         if (a.length < 2) { st.delete(tid); continue; }
       }
+      if (cfg.region) {
+        // tramo andaluz continuo que incluye alguna parada del área de Sevilla y alguna fuera de ella
+        const pos = a.map(x => { const z = allStops.get(x[1]); return z ? [+z.stop_lat, +z.stop_lon] : [0, 0]; });
+        const sev = pos.map(p => inSevilla(p[0], p[1])), and = pos.map(p => inAndalucia(p[0], p[1]));
+        const k = sev.indexOf(true);
+        if (k < 0) { st.delete(tid); continue; }
+        let i0 = k, i1 = k; while (i0 > 0 && and[i0 - 1]) i0--; while (i1 < a.length - 1 && and[i1 + 1]) i1++;
+        const seg = a.slice(i0, i1 + 1);
+        if (seg.length < 2 || !seg.some((x, j) => !sev[i0 + j])) { st.delete(tid); continue; }
+        a.length = 0; a.push(...seg);
+      }
       a.forEach(x => usedStops.add(x[1]));
     }
+    if (cfg.region) { const keep = new Set(); for (const tid of st.keys()) keep.add(trips.get(tid).route_id); for (const id of [...routes.keys()]) if (!keep.has(id)) routes.delete(id); for (const [tid, t] of [...trips]) if (!st.has(tid)) trips.delete(tid); }
     const stops = new Map();
-    csv(read(name, 'stops.txt')).forEach(s => { if (usedStops.has(s.stop_id)) stops.set(s.stop_id, s); });
+    (allStops ? [...allStops.values()] : csv(read(name, 'stops.txt'))).forEach(s => { if (usedStops.has(s.stop_id)) stops.set(s.stop_id, s); });
     const freqs = new Map();
     csv(read(name, 'frequencies.txt')).forEach(f => { if (!trips.has(f.trip_id)) return; (freqs.get(f.trip_id) || freqs.set(f.trip_id, []).get(f.trip_id)).push(f); });
     const cal = new Map(); csv(read(name, 'calendar.txt')).forEach(c => cal.set(c.service_id, c));
@@ -142,6 +160,8 @@
           if (f.name === 'ctas') { const m = /^\s*([A-Z]{1,3}-?\d{1,4}[A-Z]?)\b\s*(.*)$/.exec(long); if (m) { name = m[1]; title = m[2]; } }
           if (f.name === 'renfe') title = long.replace(/\s+-/g, ' – ').replace(/\s+/g, ' ');
           if (f.name === 'metro') title = 'Ciudad Expo – Olivar de Quintos';
+          if (f.name === 'renfeld') { name = short || 'Tren'; title = long.replace(/\s*-\s*/g, ' – '); }
+          if (f.name === 'alsa') { name = 'ALSA'; title = (long || short).replace(/\s*-\s*/g, ' – '); }
           routeIdx.set(key, routes.length);
           routes.push({ k: key, f: f.name, n: name, t: niceName(title), c: (r.route_color || '').trim() || null, tc: (r.route_text_color || '').trim() || null, m: f.cfg.mode(r), id: f.name === 'ctas' ? id.replace(/^\d+_/, '') : id });
         }
