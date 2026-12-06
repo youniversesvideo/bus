@@ -114,7 +114,12 @@
       s = stops[0]; k--;
     }
     const rides = legs.filter(l => l.type === 'ride');
-    const clean = legs.filter(l => l.type === 'ride' || l.w > 0 || l.first || l.final);
+    const clean = [];
+    for (const l of legs.filter(x => x.type === 'ride' || x.w > 0 || x.first || x.final)) {
+      const p = clean[clean.length - 1];
+      if (p && p.type === 'walk' && l.type === 'walk' && !(p.first && l.final)) { p.w += l.w; p.m = (p.m || 0) + (l.m || 0); if (l.final) { p.final = true; delete p.to; } else p.to = l.to; continue; }
+      clean.push({ ...l });
+    }
     if (!rides.length) return null;
     const first = rides[0], last = rides[rides.length - 1];
     const accessW = clean[0].type === 'walk' ? clean[0].w : 0;
