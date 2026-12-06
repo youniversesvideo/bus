@@ -1,5 +1,5 @@
 'use strict';
-/* Bus Sevilla (no oficial) — rutas combinadas, líneas, paradas, mapas y PDF.
+/* Ruta Verde (app no oficial) — rutas combinadas, líneas, paradas, mapas y PDF.
  * Datos: API abierta del Consorcio (api.ctan.es) en directo + data/ (GTFS de Consorcio, TUSSAM, Metro y Renfe
  * procesados a diario por .github/workflows/datos.yml).
  */
@@ -289,7 +289,7 @@ const main = $('#main');
 function parseHash() { const h = location.hash.replace(/^#\/?/, ''); const [path, qs] = h.split('?'); return { parts: path.split('/').filter(Boolean).map(decodeURIComponent), q: Object.fromEntries(new URLSearchParams(qs || '')) }; }
 const qs = q => new URLSearchParams(Object.entries(q).filter(([, v]) => v != null && v !== '')).toString();
 const go = (path, q) => { const s = q ? qs(q) : ''; location.hash = '#/' + path + (s ? '?' + s : ''); };
-function setHeader(title, back) { $('#title').textContent = title; document.title = title + ' · Bus Sevilla'; $('#back').hidden = !back; }
+function setHeader(title, back) { $('#title').textContent = title; document.title = title === 'Ruta Verde' ? 'Ruta Verde · transporte público en Sevilla' : title + ' · Ruta Verde'; $('#back').hidden = !back; $('#hlogo').hidden = !!back; }
 $('#back').onclick = () => history.length > 1 ? history.back() : go('ruta');
 let renderId = 0;
 async function route() {
@@ -317,7 +317,7 @@ window.addEventListener('hashchange', route);
 
 /* ================== Vista: Ruta (planificador multimodal) ================== */
 async function viewRuta(q, rid) {
-  setHeader('Bus Sevilla', false);
+  setHeader('Ruta Verde', false);
   main.innerHTML = `<div class="hero"><p>Consorcio · TUSSAM · Metro · Cercanías</p></div><div class="card">${spinner('Cargando la red de transporte…')}</div>`;
   await loadNet(); if (rid !== renderId) return;
   let O = q.o ? { code: q.o, label: q.ol || '' } : null, D = q.d ? { code: q.d, label: q.dl || '' } : null, V = q.v ? { code: q.v, label: q.vl || '' } : null;
@@ -330,7 +330,7 @@ async function viewRuta(q, rid) {
   const recent = store.get('recentRoutes', []);
   if (!O) O = { code: 'loc', label: 'Mi ubicación' };
   main.innerHTML = `
-  <div class="hero"><h2 class="hero-t">¿A dónde quieres ir?</h2><p>Bus del Consorcio · TUSSAM · Metro · Cercanías</p></div>
+  <div class="hero"><h2 class="hero-t">¿A dónde quieres ir?</h2><p>Tu ruta en transporte público por Sevilla y su área 🌿</p></div>
   <form class="card" id="f" autocomplete="off">
     <div class="field"><input type="text" id="d" class="bigin" placeholder="Un sitio, calle, parada o pueblo" value="${esc(labelOf(D))}" aria-label="Destino"></div>
     <div class="fromrow"><span class="lbl" style="margin:0">Desde</span><div class="field" style="flex:1"><input type="text" id="o" placeholder="Pueblo, parada o dirección" value="${esc(labelOf(O))}" aria-label="Origen"><button type="button" class="btn icon" id="lo" title="Mi ubicación" aria-label="Usar mi ubicación como origen">📍</button></div><button type="button" class="swap2" id="sw" title="Intercambiar" aria-label="Intercambiar origen y destino">⇅</button></div>
@@ -392,7 +392,7 @@ function dataFooter(iso) {
   const est = iso ? dateFile(iso)?.est || [] : [];
   const lbl = { ctas: 'Consorcio', tussam: 'TUSSAM', metro: 'Metro', renfe: 'Cercanías', todo: 'todos' };
   return `<footer class="foot">${est.length ? `<div class="note" style="text-align:left">Horario estimado para ${est.map(e => lbl[e] || e).join(', ')}: los datos oficiales aún no cubren esta fecha y se usa el último ${est.includes('todo') ? 'disponible del mismo día de la semana' : 'mismo día de la semana publicado'}.</div>` : ''}
-    Horarios actualizados ${g ? 'el ' + g.toLocaleDateString('es-ES') + ' a las ' + g.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : ''} con datos abiertos del Consorcio de Transportes, TUSSAM, Metro de Sevilla y Renfe. Horarios programados, no en tiempo real.<br>🌿 App no oficial, creada por un amante de la naturaleza y del transporte público · <a href="#/mas">enlaces oficiales y taxi</a></footer>`;
+    Horarios actualizados ${g ? 'el ' + g.toLocaleDateString('es-ES') + ' a las ' + g.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : ''} con datos abiertos del Consorcio de Transportes, TUSSAM, Metro de Sevilla y Renfe. Horarios programados, no en tiempo real.<br>🌿 Ruta Verde es una app no oficial, creada por un amante de la naturaleza y del transporte público · <a href="#/mas">enlaces oficiales y taxi</a></footer>`;
 }
 
 /* Localidad sin paradas propias (p. ej. Utrera, fuera de la zona del Consorcio): buscarla en el mapa */
@@ -971,7 +971,7 @@ function viewMas() {
       ${[['Consorcio de Transportes del Área de Sevilla', 'https://www.ctas.es', 'Atención al usuario: 955 038 665'], ['Horarios oficiales del Consorcio', OFICIAL + 'horarios_lineas.php', 'siu.ctas.ctan.es'], ['TUSSAM · autobús urbano y tranvía', 'https://www.tussam.es', 'Teléfono: 955 479 000'], ['Metro de Sevilla', 'https://www.metro-sevilla.es', 'Teléfono: 954 032 100'], ['Renfe Cercanías Sevilla', 'https://www.renfe.com/es/es/cercanias/cercanias-sevilla', 'Información: 912 320 320']].map(([t, u, sub]) => `<a class="li" href="${u}" target="_blank" rel="noopener"><span class="ac-ico">🔗</span><span class="grow"><span class="title">${t}</span><span class="sub">${sub}</span></span><span class="chev">↗</span></a>`).join('')}
     </div></div>
     <div class="card"><h2>Instalar en el móvil</h2><div class="small muted">Se abre como una app y funciona sin conexión con lo último que consultaste.</div><div class="actions">${installEvt ? '<button class="btn pri" id="inst">Instalar app</button>' : '<span class="small">En el navegador: menú ⋮ o Compartir → «Añadir a pantalla de inicio».</span>'}</div></div>
-    <div class="card about"><div class="about-ico">🌿🚍</div><h2>Sobre esta app</h2><p class="small"><b>App no oficial</b>, creada por un amante de la naturaleza y del transporte público, para que moverse por Sevilla y su área en bus, metro y tren sea más fácil.</p>
+    <div class="card about"><img src="icon.svg" alt="" style="width:64px;height:64px;border-radius:16px"><h2>Ruta Verde</h2><p class="small"><b>App no oficial</b>, creada por un amante de la naturaleza y del transporte público, para que moverse por Sevilla y su área en bus, metro y tren sea más fácil.</p>
     <p class="small muted">Datos abiertos de la Red de Consorcios de Transporte de Andalucía, TUSSAM, Metro de Sevilla y Renfe Cercanías, que se actualizan solos cada día. Horarios programados, no en tiempo real: ante cualquier duda, confirma en las webs oficiales. Los favoritos se guardan solo en este dispositivo.</p></div>`;
   const ib = $('#inst'); if (ib) ib.onclick = async () => { installEvt.prompt(); await installEvt.userChoice; installEvt = null; viewMas(); };
 }
@@ -979,7 +979,7 @@ function viewMas() {
 /* ================== PDF ================== */
 const safeName = s => norm(s).replace(/ /g, '-').slice(0, 60);
 function pdfHeader(doc, title, sub) { doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.text(title, 10, 12); doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(90); doc.text(sub, 10, 17.5); doc.setTextColor(0); }
-function pdfFooter(doc) { const n = doc.getNumberOfPages(), h = doc.internal.pageSize.getHeight(); for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFontSize(7); doc.setTextColor(120); doc.text(`Generado el ${new Date().toLocaleString('es-ES')} · datos abiertos del Consorcio, TUSSAM, Metro y Renfe · App no oficial · Pág. ${i}/${n}`, 10, h - 5); doc.setTextColor(0); } }
+function pdfFooter(doc) { const n = doc.getNumberOfPages(), h = doc.internal.pageSize.getHeight(); for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFontSize(7); doc.setTextColor(120); doc.text(`Generado el ${new Date().toLocaleString('es-ES')} · datos abiertos del Consorcio, TUSSAM, Metro y Renfe · Ruta Verde (app no oficial) · Pág. ${i}/${n}`, 10, h - 5); doc.setTextColor(0); } }
 async function pdfTabla(title, sub, sections, orient = 'l') {
   const J = await jsPDF(); const doc = new J({ orientation: orient === 'p' ? 'portrait' : 'landscape', unit: 'mm', format: 'a4' });
   pdfHeader(doc, title, sub); let y = 22;

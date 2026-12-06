@@ -1,4 +1,6 @@
-# Bus Sevilla · rutas y horarios (no oficial)
+# 🌿 Ruta Verde · transporte público en Sevilla (no oficial)
+
+Creada por un amante de la naturaleza y del transporte público.
 
 Web app para el móvil que combina **buses del Consorcio de Transportes del Área de Sevilla, TUSSAM (bus y tranvía), Metro de Sevilla y Cercanías Renfe**.
 
