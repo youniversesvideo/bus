@@ -124,20 +124,7 @@
   }
 
   // Varias alternativas: repetir saliendo un poco más tarde y quedarse con las no dominadas
-  function plan(N, D, sources, targets, dep, { maxRounds = 4, options = 5, horizon = 240 } = {}) {
-    const all = new Map(), arrivals = new Set(); let t = dep, lastArr = -1;
-    for (let run = 0; run < 40 && t < dep + horizon; run++) {
-      const js = raptor(N, D, sources, targets, t, maxRounds).filter(Boolean);
-      if (!js.length) break;
-      js.forEach(j => { if (!all.has(j.sig)) all.set(j.sig, j); arrivals.add(j.arr); });
-      const fastest = js[js.length - 1];
-      const firstRide = fastest.legs.find(l => l.type === 'ride');
-      t = Math.max(t + 1, firstRide.dep - (fastest.legs[0].type === 'walk' ? fastest.legs[0].w : 0) + 1);
-      if (fastest.arr === lastArr) t += 4; // misma llegada: saltar más rápido
-      lastArr = fastest.arr;
-      if (arrivals.size > options + 1) break;
-    }
-    let list = [...all.values()];
+  function prune(list) {
     // quitar dominadas: otra sale igual o más tarde, llega igual o antes y no tiene más transbordos
     list = list.filter(a => !list.some(b => b !== a && b.dep >= a.dep && b.arr <= a.arr && b.rides <= a.rides && (b.dep > a.dep || b.arr < a.arr || b.rides < a.rides)));
     // Un transbordo de más tiene que compensar: ~6 min por vehículo extra
@@ -145,8 +132,26 @@
     // Trayectos ridículos (un vehículo para 1-2 paradas y menos de 4 min) cuando hay alternativa
     const silly = j => j.legs.some(l => l.type === 'ride' && l.stops.length <= 3 && l.arr - l.dep <= 3) && j.rides > 1;
     if (list.some(j => !silly(j))) list = list.filter(j => !silly(j));
-    list.sort((a, b) => a.arr - b.arr || a.rides - b.rides);
-    return list.slice(0, options).sort((a, b) => a.dep - b.dep || a.arr - b.arr);
+    return list;
+  }
+
+  // Varias alternativas: repetir saliendo más tarde hasta reunir suficientes opciones útiles
+  function plan(N, D, sources, targets, dep, { maxRounds = 4, options = 5, horizon = 300 } = {}) {
+    const all = new Map(); let t = dep, lastArr = -1, list = [];
+    for (let run = 0; run < 60 && t < dep + horizon; run++) {
+      const js = raptor(N, D, sources, targets, t, maxRounds).filter(Boolean);
+      if (!js.length) break;
+      js.forEach(j => { if (!all.has(j.sig)) all.set(j.sig, j); });
+      const fastest = js[js.length - 1];
+      const firstRide = fastest.legs.find(l => l.type === 'ride');
+      t = Math.max(t + 1, firstRide.dep - (fastest.legs[0].type === 'walk' ? fastest.legs[0].w : 0) + 1);
+      if (fastest.arr === lastArr) t += 3; // misma llegada: saltar más rápido
+      lastArr = fastest.arr;
+      if (run % 4 === 3) { list = prune([...all.values()]); if (list.length >= options) break; }
+    }
+    list = prune([...all.values()]);
+    list.sort((a, b) => a.dep - b.dep || a.arr - b.arr);
+    return list.slice(0, options);
   }
 
   root.Router = { prepareNetwork, prepareDay, plan, accessFromPoint, walkMin, dist };
