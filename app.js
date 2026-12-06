@@ -25,7 +25,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const norm = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ ]+/g, ' ').replace(/\s+/g, ' ').trim();
 function nice(s) {
   s = String(s ?? '').trim().replace(/\s+/g, ' ');
-  if (!s || s !== s.toUpperCase()) return s;
+  if (!s) return s;
+  if (s !== s.toUpperCase()) return s.replace(/(^|[\s(\-\/,])(\p{Lu})(\p{Lu}[\p{Lu}.]*)(?=$|[\s)\-\/,])/gu, (m, p, a, b) => p + a + b.toLowerCase()).replace(/(\s)(De|Del|La|Las|Los|El|Y|En|A)(?=\s)/g, (m, s2, w) => s2 + w.toLowerCase());
   return s.toLowerCase().replace(/(^|[\s(\-\/.,])(\p{L})/gu, (m, p, c) => p + c.toUpperCase()).replace(/(\s)(De|Del|La|Las|Los|El|Y|En|A)(?=\s)/g, (m, s2, w) => s2 + w.toLowerCase());
 }
 const store = {
@@ -66,7 +67,7 @@ function dateLabel(iso) {
 }
 const isDark = () => matchMedia('(prefers-color-scheme: dark)').matches;
 function tiles(L, map) {
-  L.tileLayer(`https://{s}.basemaps.cartocdn.com/${isDark() ? 'dark_all' : 'rastertiles/voyager'}/{z}/{x}/{y}{r}.png`, { maxZoom: 20, subdomains: 'abcd', attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · © CARTO' }).addTo(map);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, className: isDark() ? 'tiles-dark' : '', attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
 }
 
 /* ================== Modos de transporte ================== */

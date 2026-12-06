@@ -1,5 +1,5 @@
 // Service worker: la app funciona sin conexión con lo último consultado.
-const VERSION = 'v2';
+const VERSION = 'v3';
 const SHELL = ['./', './index.html', './app.js', './router.js', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', e => {
@@ -23,8 +23,8 @@ self.addEventListener('fetch', e => {
       .catch(() => caches.match(req, { ignoreSearch: url.origin === location.origin })));
     return;
   }
-  // Librerías y teselas del mapa: primero caché
-  if (url.hostname === 'cdnjs.cloudflare.com' || url.hostname.endsWith('basemaps.cartocdn.com')) {
+  // Librerías: primero caché (las teselas de OpenStreetMap no se guardan, por su política de uso)
+  if (url.hostname === 'cdnjs.cloudflare.com') {
     e.respondWith(caches.match(req).then(m => m || fetch(req).then(r => put('lib', req, r))));
   }
 });

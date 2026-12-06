@@ -125,15 +125,17 @@
 
   // Varias alternativas: repetir saliendo un poco más tarde y quedarse con las no dominadas
   function plan(N, D, sources, targets, dep, { maxRounds = 4, options = 5, horizon = 240 } = {}) {
-    const all = new Map(); let t = dep;
-    for (let run = 0; run < options * 2 && t < dep + horizon; run++) {
+    const all = new Map(), arrivals = new Set(); let t = dep, lastArr = -1;
+    for (let run = 0; run < 40 && t < dep + horizon; run++) {
       const js = raptor(N, D, sources, targets, t, maxRounds).filter(Boolean);
       if (!js.length) break;
-      js.forEach(j => { if (!all.has(j.sig)) all.set(j.sig, j); });
+      js.forEach(j => { if (!all.has(j.sig)) all.set(j.sig, j); arrivals.add(j.arr); });
       const fastest = js[js.length - 1];
       const firstRide = fastest.legs.find(l => l.type === 'ride');
-      t = firstRide.dep - (fastest.legs[0].type === 'walk' ? fastest.legs[0].w : 0) + 1;
-      if (all.size >= options * 2) break;
+      t = Math.max(t + 1, firstRide.dep - (fastest.legs[0].type === 'walk' ? fastest.legs[0].w : 0) + 1);
+      if (fastest.arr === lastArr) t += 4; // misma llegada: saltar más rápido
+      lastArr = fastest.arr;
+      if (arrivals.size > options + 1) break;
     }
     let list = [...all.values()];
     // quitar dominadas: otra sale igual o más tarde, llega igual o antes y no tiene más transbordos

@@ -47,6 +47,7 @@
   function niceName(s) {
     s = String(s || '').replace(/\s+/g, ' ').trim();
     if (s && s === s.toUpperCase()) s = s.toLowerCase().replace(/(^|[\s(\-\/.,])(\p{L})/gu, (m, p, c) => p + c.toUpperCase());
+    else s = s.replace(/(^|[\s(\-\/,])(\p{Lu})(\p{Lu}[\p{Lu}.]*)(?=$|[\s)\-\/,])/gu, (m, p, a, b) => p + a + b.toLowerCase());
     return s.replace(/(\s)(De|Del|La|Las|Los|El|Y|En|A)(?=\s)/g, (m, sp, w) => sp + w.toLowerCase());
   }
 
