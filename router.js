@@ -131,7 +131,7 @@
     list = list.filter(a => !list.some(b => b !== a && b.rides < a.rides && b.arr <= a.arr + 6 * (a.rides - b.rides) && b.dep >= a.dep - 5));
     // Trayectos ridículos (un vehículo para 1-2 paradas y menos de 4 min) cuando hay alternativa
     const silly = j => j.legs.some(l => l.type === 'ride' && l.stops.length <= 3 && l.arr - l.dep <= 3) && j.rides > 1;
-    if (list.some(j => !silly(j))) list = list.filter(j => !silly(j));
+    list = list.filter(a => !silly(a) || !list.some(b => b !== a && !silly(b) && Math.abs(b.dep - a.dep) <= 10 && b.arr <= a.arr + 5));
     return list;
   }
 
