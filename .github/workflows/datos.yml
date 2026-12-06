@@ -18,7 +18,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,6 +26,13 @@ jobs:
           node-version: 20
       - name: Descargar GTFS y generar data/
         run: node --max-old-space-size=4096 tools/build-data.mjs
+      - name: PDF oficiales del Consorcio (sólo las líneas que cambian)
+        continue-on-error: true
+        timeout-minutes: 25
+        run: |
+          npm i --no-save --no-audit --no-fund playwright@1.49.1
+          npx playwright install --with-deps chromium
+          node tools/pdf-oficial.mjs
       - name: Publicar si hay cambios
         run: |
           git config user.name "github-actions[bot]"
