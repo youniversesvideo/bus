@@ -1,6 +1,6 @@
 // Service worker: la app funciona sin conexión con lo último consultado.
-const VERSION = 'v7';
-const SHELL = ['./', './index.html', './app.js?v=7', './router.js?v=7', './manifest.webmanifest', './icon.svg'];
+const VERSION = 'v8';
+const SHELL = ['./', './index.html', './app.js?v=8', './router.js?v=8', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open('shell-' + VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
