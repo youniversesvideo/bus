@@ -1,0 +1,14 @@
+{
+  "name": "Bus Metropolitano Sevilla (no oficial)",
+  "short_name": "Bus Sevilla",
+  "description": "Horarios, paradas y trayectos de los buses metropolitanos del área de Sevilla",
+  "start_url": "./#/viaje",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f6f5",
+  "theme_color": "#0b7a55",
+  "lang": "es",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
