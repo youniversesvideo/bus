@@ -318,7 +318,7 @@ window.addEventListener('hashchange', route);
 /* ================== Vista: Ruta (planificador multimodal) ================== */
 async function viewRuta(q, rid) {
   setHeader('Ruta Verde', false);
-  main.innerHTML = `<div class="hero"><p>Consorcio · TUSSAM · Metro · Cercanías</p></div><div class="card">${spinner('Cargando la red de transporte…')}</div>`;
+  main.innerHTML = `<div class="hero"><h2 class="hero-t">¿A dónde quieres ir?</h2><p>Tu ruta en transporte público por Sevilla y su área 🌿</p></div><div class="card">${spinner('Cargando la red de transporte…')}</div>`;
   await loadNet(); if (rid !== renderId) return;
   let O = q.o ? { code: q.o, label: q.ol || '' } : null, D = q.d ? { code: q.d, label: q.dl || '' } : null, V = q.v ? { code: q.v, label: q.vl || '' } : null;
   const mode = q.m === 'llegar' ? 'llegar' : 'salir', stay = Math.max(0, +(q.vs || 0));
