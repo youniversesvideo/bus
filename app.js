@@ -770,7 +770,7 @@ function groupRoutes(rs) {
     g.rs.sort((a, b) => (varNote(a.t) ? 1 : 0) - (varNote(b.t) ? 1 : 0) || (a.t || '').localeCompare(b.t || '', 'es'));
     const base = g.rs[0];
     g.title = isLong(base) ? (g.rs.length > 1 ? `${g.rs.length} recorridos` : base.t) : (base.t || '').replace(/\s*\([^)]*\)\s*$/, '');
-    g.note = g.rs.length > 1 ? (isLong(base) ? '' : `${g.rs.length} variantes`) : varNote(base.t);
+    g.note = g.rs.length > 1 ? (isLong(base) ? '' : `${g.rs.length} variantes`) : isLong(base) ? '' : varNote(base.t);
     g.s = norm(g.n + ' ' + g.rs.map(r => r.t).join(' ') + ' ' + MODE[g.m].label + ' ' + base.f);
   }
   return [...by.values()].sort((a, b) => a.n.localeCompare(b.n, 'es', { numeric: true }));
@@ -786,7 +786,7 @@ function allLineGroups() {
   return LGROUPS = by;
 }
 function variantsHtml(g) {
-  return `<div class="list">${g.rs.map(r => `<a class="li" href="${routeHref(r)}">${rBadge(r)}<span class="grow"><span class="title">${esc(isLong(r) ? r.t || r.n : (r.t || r.n).replace(/\s*\([^)]*\)\s*$/, ''))}</span>${varNote(r.t) ? `<span class="sub">${esc(varNote(r.t))}</span>` : ''}</span><span class="chev">›</span></a>`).join('')}</div>`;
+  return `<div class="list">${g.rs.map(r => `<a class="li" href="${routeHref(r)}">${rBadge(r)}<span class="grow"><span class="title">${esc(isLong(r) ? r.t || r.n : (r.t || r.n).replace(/\s*\([^)]*\)\s*$/, ''))}</span>${!isLong(r) && varNote(r.t) ? `<span class="sub">${esc(varNote(r.t))}</span>` : ''}</span><span class="chev">›</span></a>`).join('')}</div>`;
 }
 function openSheet(title, html) {
   closeSheet();
@@ -1135,7 +1135,7 @@ async function viewMapa(q, rid) {
     const draw = () => {
       const ws = norm($('#lns', bg).value).split(' ').filter(Boolean);
       $('#lnsecs', bg).innerHTML = SECTIONS.map(([k, t]) => { const gs = G.get(k).filter(g => ws.every(w => g.s.includes(w)) && g.rs.some(r => r.f !== 'ctas' || NET.routes.includes(r))); if (!gs.length) return '';
-        const rows = gs.flatMap(g => g.rs.filter(r => NET.routes.includes(r) && ws.every(w => norm(r.n + ' ' + (r.t || '') + ' ' + MODE[r.m].label + ' ' + r.f).includes(w))).map(r => `<button type="button" class="li" data-v="${esc(routeVal(r))}">${rBadge(r)}<span class="grow"><span class="title">${esc(isLong(r) ? r.t || r.n : (r.t || r.n).replace(/\s*\([^)]*\)\s*$/, ''))}</span>${varNote(r.t) ? `<span class="sub">${esc(varNote(r.t))}</span>` : ''}</span></button>`));
+        const rows = gs.flatMap(g => g.rs.filter(r => NET.routes.includes(r) && ws.every(w => norm(r.n + ' ' + (r.t || '') + ' ' + MODE[r.m].label + ' ' + r.f).includes(w))).map(r => `<button type="button" class="li" data-v="${esc(routeVal(r))}">${rBadge(r)}<span class="grow"><span class="title">${esc(isLong(r) ? r.t || r.n : (r.t || r.n).replace(/\s*\([^)]*\)\s*$/, ''))}</span>${!isLong(r) && varNote(r.t) ? `<span class="sub">${esc(varNote(r.t))}</span>` : ''}</span></button>`));
         return `<details class="sec" data-k="${k}"${ws.length || openSet.has(k) ? ' open' : ''}><summary><span class="secdot" style="background:${MODE[k].color}">${secIcon(k)}</span><span class="grow"><b>${esc(t)}</b><span class="small muted"> · ${rows.length}</span></span><span class="secarrow" aria-hidden="true">▾</span></summary><div class="list">${rows.join('')}</div></details>`; }).join('') || '<div class="empty">Ninguna línea coincide.</div>';
       $$('details.sec', bg).forEach(d => d.ontoggle = () => { if (ws.length) return; d.open ? openSet.add(d.dataset.k) : openSet.delete(d.dataset.k); store.set('mapOpen', [...openSet]); });
     };
