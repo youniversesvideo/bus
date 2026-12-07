@@ -1435,6 +1435,49 @@ async function viewMapa(q, rid) {
         seviLayer.addTo(map); toast(`Sevici: ${st.length} estaciones (rojo: con bicis, naranja: sin bicis)`);
       } catch { toast('No se pudieron cargar las estaciones de Sevici'); seviOn = false; d.classList.remove('on'); } };
     L.DomEvent.disableClickPropagation(d); return d; }; sv.addTo(map);
+  // Sitios de interés por tipo (como la capa de Sevici)
+  const POI_GROUPS = [
+    ['🏥 Salud', '#d32f2f', ['Hospital', 'Centro de salud', 'Farmacia', 'Dentista']],
+    ['🎓 Educación', '#6a1b9a', ['Colegio', 'Instituto', 'Universidad', 'Guardería', 'Academia', 'Conservatorio', 'Biblioteca']],
+    ['🏛️ Servicios públicos', '#455a64', ['Ayuntamiento', 'Oficina pública', 'Oficina de empleo', 'Servicios sociales', 'Policía', 'Bomberos', 'Juzgado', 'Correos', 'Centro cívico']],
+    ['⚽ Deporte', '#ef6c00', ['Polideportivo', 'Pabellón', 'Piscina', 'Campo de fútbol', 'Pista de pádel', 'Pista de tenis', 'Pista de baloncesto', 'Gimnasio', 'Gimnasio al aire libre', 'Skatepark', 'Pista de atletismo', 'Estadio', 'Golf', 'Centro hípico']],
+    ['🌳 Naturaleza y ocio', '#2e7d32', ['Parque', 'Parque canino', 'Parque infantil', 'Jardín', 'Mirador', 'Merendero', 'Espacio natural', 'Camping', 'Zoo', 'Parque temático']],
+    ['🏰 Cultura y turismo', '#8d6e63', ['Museo', 'Monumento', 'Castillo', 'Yacimiento', 'Teatro', 'Cine', 'Iglesia', 'Información turística', 'Hotel']],
+    ['🛒 Compras y otros', '#00838f', ['Mercado', 'Supermercado', 'Centro comercial', 'Banco', 'Gasolinera', 'Cementerio', 'Estación', 'Estación de autobuses']],
+    ['🚲 Rutas verdes', '#1a73e8', ['Ruta en bici', 'Sendero']]];
+  const poiLayer = L.layerGroup().addTo(map), rutaLayer = L.layerGroup().addTo(map);
+  let poiSel = new Set(store.get('poiSel', []));
+  const catColor = c => (POI_GROUPS.find(g => g[2].includes(c)) || [, '#555'])[1];
+  const drawPois = async () => {
+    poiLayer.clearLayers(); rutaLayer.clearLayers(); $('.poibtn')?.classList.toggle('on', poiSel.size > 0);
+    if (!poiSel.size) return;
+    const P = await loadPois(); if (!P) return;
+    const b = map.getBounds().pad(.2), z = map.getZoom(); let n = 0;
+    const rutasOn = poiSel.has('Ruta en bici') || poiSel.has('Sendero');
+    for (const p of P.p) {
+      const cat = P.cats[p.c]; if (!poiSel.has(cat) || !b.contains([p.la, p.lo])) continue;
+      if (p.ri != null) continue; // las rutas se dibujan como líneas
+      if (++n > 600) break;
+      L.circleMarker([p.la, p.lo], { radius: z >= 15 ? 7 : 5, weight: 2, color: '#fff', fillColor: catColor(cat), fillOpacity: .95 }).addTo(poiLayer)
+        .bindPopup(`<b>${esc(p.n || cat)}</b><br><span class="small">${esc(cat)}</span><br><a href="#/ruta?${qs({ d: `p:${p.la.toFixed(5)},${p.lo.toFixed(5)}`, dl: p.n || cat })}">Cómo llegar ›</a>`);
+    }
+    if (rutasOn) { const R = await loadRutas(); (R.r || []).forEach((r, i) => { const multi = /v[ií]a verde|corredor verde/i.test(r.n); if (!(multi || poiSel.has(r.k === 'bici' ? 'Ruta en bici' : 'Sendero'))) return;
+      r.s.forEach(seg => L.polyline(seg.map(([a, c]) => [a / 1e5, c / 1e5]), { color: r.k === 'bici' || multi ? '#1a73e8' : '#2e7d32', weight: 4, opacity: .8 }).addTo(rutaLayer)
+        .bindPopup(`<b>${esc(r.n)}</b><br><span class="small">${multi ? 'Vía verde (a pie y en bici)' : r.k === 'bici' ? 'Ruta en bici' : 'Sendero'} · ${String(r.km).replace('.', ',')} km</span><br><a href="#/mapa?${qs({ r: i, rl: r.n })}">Ver ruta y cómo llegar ›</a>`)); }); }
+    if (n > 600) toast('Hay muchos sitios: acércate para verlos todos');
+  };
+  map.on('moveend', () => { if (poiSel.size) drawPois(); });
+  const pc = L.control({ position: 'topright' }); pc.onAdd = () => { const d = L.DomUtil.create('button', 'maploc poibtn'); d.type = 'button'; d.textContent = '🏛️'; d.title = 'Sitios de interés por tipo'; d.setAttribute('aria-label', d.title);
+    d.onclick = ev => { ev.stopPropagation();
+      const bg = openSheet('Sitios de interés en el mapa', `<div class="small muted" style="margin-bottom:8px">Elige qué tipos de sitio quieres ver. Toca uno en el mapa para ver cómo llegar.</div>${POI_GROUPS.map(([t, col, cs], gi) => `<details class="sec" ${cs.some(c => poiSel.has(c)) ? 'open' : ''}><summary><span class="secdot" style="background:${col}">${t.split(' ')[0]}</span><span class="grow"><b>${esc(t.slice(t.indexOf(' ') + 1))}</b></span><button type="button" class="btn sm" data-all="${gi}">Todos</button><span class="secarrow" aria-hidden="true">▾</span></summary><div class="chips poichips">${cs.map(c => `<label class="chipbtn${poiSel.has(c) ? ' on' : ''}"><input type="checkbox" value="${esc(c)}" ${poiSel.has(c) ? 'checked' : ''} hidden>${esc(c)}</label>`).join('')}</div></details>`).join('')}<div class="row" style="gap:8px;margin-top:12px"><button type="button" class="btn grow" id="poiclr">Quitar todo</button><button type="button" class="btn pri grow" id="poiok">Ver en el mapa</button></div>`);
+      const sync = () => $$('input[type=checkbox]', bg).forEach(i => i.parentElement.classList.toggle('on', i.checked));
+      $$('input[type=checkbox]', bg).forEach(i => i.onchange = sync);
+      $$('[data-all]', bg).forEach(bt => bt.onclick = e => { e.preventDefault(); e.stopPropagation(); const cs = POI_GROUPS[+bt.dataset.all][2], boxes = $$('input', bt.closest('details')); const on = !boxes.every(x => x.checked); boxes.forEach(x => x.checked = on); bt.closest('details').open = true; sync(); });
+      $('#poiclr', bg).onclick = () => { $$('input[type=checkbox]', bg).forEach(i => i.checked = false); sync(); };
+      $('#poiok', bg).onclick = () => { poiSel = new Set($$('input[type=checkbox]', bg).filter(i => i.checked).map(i => i.value)); store.set('poiSel', [...poiSel]); closeSheet(); if (poiSel.size && map.getZoom() < 13) map.setZoom(14); drawPois(); };
+    };
+    L.DomEvent.disableClickPropagation(d); return d; }; pc.addTo(map);
+  if (poiSel.size) setTimeout(drawPois, 300);
   if (q.l) { $('#ln').value = q.l; $('#lnlbl').textContent = valLabel(q.l); showLine(q.l); } else drawStops();
   if (!q.l && q.c) showNear(q.c, q.cl || '');
   else if (!q.l && q.s) $('#msf').requestSubmit();
