@@ -360,7 +360,7 @@ async function viewRuta(q, rid) {
   let O = q.o ? { code: q.o, label: q.ol || '' } : null, D = q.d ? { code: q.d, label: q.dl || '' } : null, V = q.v ? { code: q.v, label: q.vl || '' } : null;
   const mode = q.m === 'llegar' ? 'llegar' : q.m === 'sin' ? 'sin' : 'salir', stay = Math.max(0, +(q.vs || 0));
   const accSaved = store.get('acc', ACC_DEF);
-  const acc = { m: q.ac === 'bike' || q.ac === 'walk' ? q.ac : accSaved.m, r: [10, 15, 20, 30, 45, 60].includes(+q.ar) ? +q.ar : accSaved.r };
+  const acc = { m: q.ac === 'bike' || q.ac === 'walk' ? q.ac : accSaved.m, r: [10, 15, 20, 30, 45, 60, 90].includes(+q.ar) ? +q.ar : accSaved.r };
   const labelOf = x => { if (!x) return ''; if (x.label) return x.label; const e = endpoint(x.code); return e?.label || ''; };
   const dates = Object.keys(META.days).filter(d => d >= isoToday());
   const fecha = q.f && (META.days[q.f] || q.f >= isoToday()) ? q.f : isoToday();
@@ -373,7 +373,7 @@ async function viewRuta(q, rid) {
   <form class="card" id="f" autocomplete="off">
     <div class="field"><input type="text" id="d" class="bigin" placeholder="Un sitio, calle, parada o pueblo" value="${esc(labelOf(D))}" aria-label="Destino"></div>
     <div class="fromrow"><span class="lbl" style="margin:0">Desde</span><div class="field" style="flex:1"><input type="text" id="o" placeholder="Pueblo, parada o dirección" value="${esc(labelOf(O))}" aria-label="Origen"><button type="button" class="btn icon" id="lo" title="Mi ubicación" aria-label="Usar mi ubicación como origen">📍</button></div><button type="button" class="swap2" id="sw" title="Intercambiar" aria-label="Intercambiar origen y destino">⇅</button></div>
-    <div class="acclbl">Tramo hasta la parada y desde la última hasta el destino</div><div class="fromrow accsel"><select id="acm" aria-label="Cómo llegas a la parada"><option value="walk" ${acc.m === 'walk' ? 'selected' : ''}>🚶 Andando</option><option value="bike" ${acc.m === 'bike' ? 'selected' : ''}>🚲 En bici</option></select><select id="acr" aria-label="Distancia máxima hasta la parada">${[10, 15, 20, 30, 45, 60].map(r => `<option value="${r}" ${r === acc.r ? 'selected' : ''}>máx. ${r} min</option>`).join('')}</select></div>
+    <div class="acclbl">Tramo hasta la parada y desde la última hasta el destino</div><div class="fromrow accsel"><select id="acm" aria-label="Cómo llegas a la parada"><option value="walk" ${acc.m === 'walk' ? 'selected' : ''}>🚶 Andando</option><option value="bike" ${acc.m === 'bike' ? 'selected' : ''}>🚲 En bici</option></select><select id="acr" aria-label="Distancia máxima hasta la parada">${[10, 15, 20, 30, 45, 60, 90].map(r => `<option value="${r}" ${r === acc.r ? 'selected' : ''}>máx. ${r} min</option>`).join('')}</select></div>
     <div id="viarow" ${V ? '' : 'hidden'}>
       <div class="fromrow"><span class="lbl" style="margin:0">Parada</span><div class="field" style="flex:1"><input type="text" id="v" placeholder="Sitio intermedio (opcional)" value="${esc(labelOf(V))}" aria-label="Parada intermedia"></div><button type="button" class="swap2" id="vx" title="Quitar parada" aria-label="Quitar parada intermedia">✕</button></div>
       <div class="fromrow"><span class="lbl" style="margin:0">Me quedo</span><select id="vs" aria-label="Tiempo en la parada intermedia">${[0, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240].map(m => `<option value="${m}" ${m === stay ? 'selected' : ''}>${m ? fmtDur(m) : 'Sin parar (solo paso)'}</option>`).join('')}</select></div>
@@ -422,12 +422,37 @@ async function viewRuta(q, rid) {
   };
   const res = $('#res');
   if (O && D && O.code !== 'loc') { await runPlan(O, D, V, stay, fecha, toMin(hora), mode, ahora, res, rid, acc); return; }
-  const rdest = store.get('recentDest', []);
-  res.innerHTML = (rdest.length ? `<div class="card"><h2>Destinos recientes</h2><div class="chips">${rdest.map(r => `<button class="chipbtn" data-code="${esc(r.code)}" data-label="${esc(r.label)}">${esc(r.label)}</button>`).join('')}</div></div>` : '') + (recent.length ? `<div class="card"><h2>Recientes</h2><div class="list">${recent.map(r => `<a class="li" href="#/ruta?${esc(qs(r.q))}"><span class="ac-ico">🕘</span><span class="grow title">${esc(r.label)}</span><span class="chev">›</span></a>`).join('')}</div></div>` : '')
+  const rdest = store.get('recentDest', []), home = store.get('home', null);
+  res.innerHTML = `<div class="card"><div class="hdr"><div class="grow"><h2>🏠 ${home ? 'Volver a casa' : 'Tu casa'}</h2><div class="small muted">${home ? esc(home.label) : 'Busca tu casa como destino y toca 🏠 en el resultado para guardarla. Después, con un toque, tendrás la vuelta desde donde estés.'}</div></div>${home ? '<button class="btn" id="gohome" type="button">A casa ›</button>' : ''}</div></div><div id="lastc"></div>` + (rdest.length ? `<div class="card"><h2>Destinos recientes</h2><div class="chips">${rdest.map(r => `<button class="chipbtn" data-code="${esc(r.code)}" data-label="${esc(r.label)}">${esc(r.label)}</button>`).join('')}</div></div>` : '') + (recent.length ? `<div class="card"><h2>Recientes</h2><div class="list">${recent.map(r => `<a class="li" href="#/ruta?${esc(qs(r.q))}"><span class="ac-ico">🕘</span><span class="grow title">${esc(r.label)}</span><span class="chev">›</span></a>`).join('')}</div></div>` : '')
     + `<div class="card"><h2>¿Cómo funciona?</h2><div class="small muted">Escribe el sitio al que vas: un hospital, una universidad, una calle, una parada o un pueblo. Por defecto sales desde tu ubicación, pero puedes cambiarlo. Te propongo rutas combinando buses del Consorcio, TUSSAM, Metro y Cercanías, con transbordos, tramos a pie y mapa.</div>
       <div class="chips" style="margin-top:10px">${[['Gelves → Alcalá de Guadaíra', 'GELVES', 'ALCALÁ DE GUADAÍRA'], ['Dos Hermanas → Sevilla', 'DOS HERMANAS', 'SEVILLA']].map(([t, a, b]) => { const ia = Object.entries(NET.nucleos).find(([, v]) => norm(v[0]) === norm(a))?.[0], ib = Object.entries(NET.nucleos).find(([, v]) => norm(v[0]) === norm(b))?.[0]; return ia && ib ? `<a class="chipbtn" href="#/ruta?o=n:${ia}&d=n:${ib}">${t}</a>` : ''; }).join('')}</div></div>`
     + dataFooter();
   $$('[data-code]', res).forEach(b => b.onclick = () => { D = { code: b.dataset.code, label: b.dataset.label }; $('#d').value = D.label; $('#f').requestSubmit(); });
+  if (home) $('#gohome', res).onclick = () => { D = { ...home }; $('#d').value = home.label; O = { code: 'loc', label: 'Mi ubicación' }; $('#o').value = 'Mi ubicación'; $('#f').requestSubmit(); };
+  lastCard($('#lastc', res), rid, home).catch(e => console.warn('últimos', e));
+}
+
+/* Últimos de hoy: para tu casa (desde donde estás) y tus rutas favoritas */
+async function lastCard(el, rid, home) {
+  const items = [];
+  if (home && await geoGranted()) { try { const c = await locate(); items.push({ label: '🏠 A casa', o: `p:${c.latitude.toFixed(5)},${c.longitude.toFixed(5)}`, ol: 'Mi ubicación', d: home.code, dl: home.code.startsWith('p:') ? home.label : '' }); } catch { } }
+  favs().rutas.filter(t => t.q && t.q.o && t.q.d && !t.q.v && t.q.o !== 'loc').slice(0, 3).forEach(t => items.push({ label: t.label, ...t.q }));
+  if (!items.length || rid !== renderId) return;
+  el.innerHTML = `<div class="card"><h2>⏰ Últimos de hoy</h2><div class="list" id="lastl"><div class="small muted" style="padding:6px 0">Calculando…</div></div><div class="small muted" style="margin-top:6px">Horario programado: deja margen.</div></div>`;
+  const day = await loadDay(isoToday()), now = nowMin(), acc = store.get('acc', ACC_DEF), rows = [];
+  for (const it of items) {
+    try {
+      const [A, B] = await Promise.all([resolveEndpoint(it.o, it.ol, acc), resolveEndpoint(it.d, it.dl, endAcc(acc))]);
+      if (rid !== renderId) return; if (!A || !B || !A.access.size || !B.access.size) continue;
+      splitAccess(A, B);
+      const last = lastTrip(day.D, A, B, Math.max(0, now - 30));
+      const href = '#/ruta?' + qs({ o: it.o, ol: it.ol, d: it.d, dl: it.dl, m: 'sin' });
+      const left = last ? last.dep - now : null;
+      const sub = !last || left < 0 ? 'Hoy ya no queda ninguno · mira los primeros de mañana' : `Último: sale a las ${fmt(last.dep)} (${left <= 0 ? 'ahora' : 'en ' + fmtDur(left)}) · ${esc([...new Set((last.parts || [{ j: last }]).flatMap(p => p.j.legs).filter(l => l.type === 'ride').map(l => NET.routes[l.r].n))].join(' + '))}`;
+      rows.push(`<a class="li" href="${href}"><span class="ac-ico">${!last || left < 0 ? '🌙' : left <= 60 ? '⚠️' : '🕘'}</span><span class="grow"><span class="title">${esc(it.label)}</span><span class="sub${last && left >= 0 && left <= 60 ? ' warnt' : ''}">${sub}</span></span><span class="chev">›</span></a>`);
+    } catch { }
+  }
+  const l = $('#lastl', el); if (l) { if (rows.length) l.innerHTML = rows.join(''); else el.innerHTML = ''; }
 }
 function dataFooter(iso) {
   if (!META) return '';
@@ -481,9 +506,15 @@ function searchTrips(D, A, B, V, stay, t, mode, n = 5) {
   return ok.slice(-n);
 }
 
+// Última salida del día: avanzar como «Más tarde» hasta que no haya más
+function lastTrip(D, A, B, from) {
+  let t = from, last = null;
+  for (let k = 0; k < 14; k++) { const o = searchTrips(D, A, B, null, 0, t, 'salir', 5).filter(j => j.dep >= t); if (!o.length) break; last = o.reduce((a, b) => b.dep > a.dep ? b : a); t = last.dep + 1; }
+  return last;
+}
 async function runPlan(O, D, V, stay, fecha, from, mode, ahora, out, rid, acc = ACC_DEF) {
   out.innerHTML = '<div class="skel"></div><div class="skel"></div><div class="skel"></div>';
-  const [A, B, Vv] = await Promise.all([resolveEndpoint(O.code, O.label, acc), resolveEndpoint(D.code, D.label, acc), V ? resolveEndpoint(V.code, V.label) : null]);
+  const [A, B, Vv] = await Promise.all([resolveEndpoint(O.code, O.label, acc), resolveEndpoint(D.code, D.label, endAcc(acc)), V ? resolveEndpoint(V.code, V.label) : null]);
   if (rid !== renderId) return;
   if (!A || !B || (V && !Vv)) { out.innerHTML = '<div class="card note">No reconozco el origen, el destino o la parada intermedia. Vuelve a elegirlos de la lista.</div>'; return; }
   const empty = [A, B, Vv].filter(Boolean).find(x => !x.access.size);
@@ -517,6 +548,9 @@ async function runPlan(O, D, V, stay, fecha, from, mode, ahora, out, rid, acc = 
   const sub = mode === 'llegar' ? `llegada antes de las ${fmt(from)}` : mode === 'sin' ? (isTodayF ? 'sin hora: últimos, próximos y primeros de mañana' : 'sin hora: primeros del día') : `salida desde las ${fmt(from)}`;
   out.innerHTML = `<div class="card"><div class="hdr"><div class="grow"><h2>${esc(title)}</h2><div class="small muted">${dateLabel(fecha)} · ${sub}${Vv ? ` · ${stay ? fmtDur(stay) + ' en ' + esc(Vv.label) : 'parada en ' + esc(Vv.label)}` : ''}</div>${[A, B, Vv].some(x => x && x.big) ? `<div class="info small">Para ${esc([A, B, Vv].filter(x => x && x.big).map(x => x.label.replace(' (centro)', '')).join(' y '))} calculo hasta el centro. Escribe una calle, barrio, parada o sitio para afinar.</div>` : ''}</div><span id="star"></span></div><div class="actions" id="acts0" style="margin:0 0 8px"></div><div id="opts"></div><div class="actions" id="acts"></div></div><div id="extra"></div>${dataFooter(fecha)}`;
   $('#star', out).appendChild(starBtn('rutas', { key: favKey, label: title, q: nq }));
+  if (!Vv) { const hb = document.createElement('button'); hb.className = 'star homebtn'; hb.type = 'button'; const isHome = () => store.get('home', null)?.code === D.code;
+    const upd = () => { hb.textContent = '🏠'; hb.classList.toggle('on', isHome()); hb.title = isHome() ? 'Es tu casa (toca para quitarla)' : 'Guardar el destino como mi casa'; hb.setAttribute('aria-label', hb.title); };
+    hb.onclick = e => { e.preventDefault(); if (isHome()) { store.set('home', null); toast('Casa quitada'); } else { store.set('home', { code: D.code, label: B.label.replace(' (centro)', '') }); toast('Guardado como tu casa'); } upd(); }; upd(); $('#star', out).prepend(hb); }
   const list = $('#opts', out);
   // Ir directamente andando o en bici si está a tiro
   const dd = !Vv && A.lat != null && B.lat != null && !A.urban && !B.urban ? dist(A.lat, A.lon, B.lat, B.lon) : null;
@@ -524,8 +558,9 @@ async function runPlan(O, D, V, stay, fecha, from, mode, ahora, out, rid, acc = 
   let dirOpt = null;
   if (dd != null) {
     const am = acc.m === 'bike' ? 'bike' : 'walk', mins = Math.round(dd * ACC[am].det / ACC[am].mpm);
-    if (mins <= acc.r || overlap || (am === 'walk' && direct != null && direct < 2200)) dirOpt = { am, mins: am === 'walk' && direct != null ? Router.walkMin(direct) : mins, m: Math.round(dd * ACC[am].det) };
+    if (mins <= acc.r || overlap || (am === 'bike' && mins <= 60) || (am === 'walk' && direct != null && direct < 2200)) dirOpt = { am, mins: am === 'walk' && direct != null ? Router.walkMin(direct) : mins, m: Math.round(dd * ACC[am].det) };
   }
+  if (dirOpt && mode !== 'sin') { const lim = dirOpt.mins; const keep = opts.filter(j => j.arr - j.dep < lim); if (keep.length || dirOpt.am === 'bike') opts = keep; }
   const renderAll = () => {
     list.innerHTML = (dirOpt ? `<div class="opt"><div class="sum" style="padding:12px 14px"><div class="times"><span class="walkchip${dirOpt.am === 'bike' ? ' bike' : ''}" style="font-size:15px">${dirOpt.am === 'bike' ? ICON.bike + ' Directo en bici' : ICON.walk + ' Directo andando'}</span><span class="dur">${fmtDur(dirOpt.mins)}</span></div><div class="small muted">~${fmtDist(dirOpt.m)} · sin esperas ni transbordos · <a href="https://www.google.com/maps/dir/?api=1&origin=${gm(A)}&destination=${gm(B)}&travelmode=${dirOpt.am === 'bike' ? 'bicycling' : 'walking'}" target="_blank" rel="noopener">abrir en Google Maps ↗</a></div></div></div>` : '')
       + (opts.length || dirOpt ? opts.map((j, i) => (mode === 'sin' && (i === 0 || opts[i - 1].grp !== j.grp) ? `<h3 class="grp">${j.grp === 'past' ? 'Últimos que han salido hoy' : j.grp === 'tom' ? (opts.some(o => o.grp === 'fut') ? 'Y los primeros de ' : 'Hoy ya no hay más. Primeros de ') + esc(dateLabel(nextIso).toLowerCase()) : isTodayF ? 'Próximos hoy' : 'Primeros de ' + esc(dateLabel(fecha).toLowerCase())}</h3>` : '') + optCard(j, i, isTodayF && j.grp !== 'tom')).join('') : `<div class="note"><b>Fuera de horario.</b> No encuentro ninguna combinación ${mode === 'llegar' ? 'que llegue antes de las ' + fmt(from) : 'desde las ' + fmt(from)} ${dateLabel(fecha).toLowerCase()}.<div id="tmw" style="margin-top:6px"></div></div>`);
@@ -556,28 +591,35 @@ async function runPlan(O, D, V, stay, fecha, from, mode, ahora, out, rid, acc = 
   if (aA && aA !== aB) $('#extra', out).insertAdjacentHTML('afterbegin', areaCard(aA, 'Origen'));
   // ¿Sin opciones buenas? Proponer paradas más lejanas o la bici
   const firstF = opts.find(j => !(isTodayF && j.dep < nowMin()));
-  if (mode !== 'llegar' && !A.urban && !B.urban && (!firstF || firstF.dep - from > 40) && !(acc.m === 'bike' && acc.r >= 45)) {
+  const lateHour = (isTodayF ? Math.max(from, nowMin()) : from) >= 21 * 60;
+  if (mode !== 'llegar' && !A.urban && !B.urban && !Vv && (!firstF || firstF.dep - from > 40 || lateHour) && !(acc.m === 'walk' && acc.r >= 90)) {
     const cur = parseHash().q; const link = o => '#/ruta?' + qs({ ...cur, ...o });
-    const cands = (acc.m === 'walk' ? [{ m: 'walk', r: acc.r < 45 ? 45 : 60 }, { m: 'bike', r: 30 }] : [{ m: 'bike', r: acc.r < 30 ? 30 : 45 }]).filter(c => !(c.m === acc.m && c.r <= acc.r));
+    const cands = [45, 60, 90].filter(r => acc.m !== 'walk' || r > acc.r).slice(acc.m === 'walk' && acc.r >= 45 ? 0 : 1);
     const ref = Math.max(from, isTodayF ? nowMin() : 0), bestArr = firstF ? firstF.arr : Infinity;
-    const box = document.createElement('div'); box.className = 'card'; box.innerHTML = `<h2>¿Muy tarde o sin opciones?</h2><div class="small muted">Busco paradas más lejanas: a veces el metro o el tren te deja a un paseo o a unos minutos en bici (p. ej. de San Juan o Mairena a Gelves).</div><div class="actions" id="altacts"><span class="small muted">Buscando…</span></div>`;
+    const box = document.createElement('div'); box.className = 'card';
+    box.innerHTML = `<h2>${lateHour ? '🌙 Si se te pasa el último' : '¿Muy tarde o sin opciones?'}</h2><div class="small muted">Metro, tren o bus hasta lo más cerca posible y el resto andando (p. ej. del metro de Cavaleri o San Juan Bajo a Gelves, o desde Triana por el Puente de Hierro).</div><div class="list" id="altacts"><div class="small muted" style="padding:8px 0">Buscando…</div></div>`;
     $('#extra', out).prepend(box);
     setTimeout(async () => {
-      const acts = [];
-      for (const c of cands) {
+      const rows = [], seen = new Set(); let hasLast = false;
+      const wD = dd != null ? Math.round(dd * ACC.walk.det / ACC.walk.mpm) : Infinity;
+      const row = (x, tag, r) => { const ps = x.parts || [{ j: x }], ls = ps.flatMap(p => p.j.legs), rides = ls.filter(l => l.type === 'ride').map(l => NET.routes[l.r].n), w = ls.at(-1)?.type === 'walk' ? ls.at(-1).w : 0;
+        const k = x.dep + '|' + x.arr; if (seen.has(k)) return; seen.add(k);
+        rows.push(`<a class="li" href="${link({ ac: 'walk', ar: r, m: tag === 'last' ? 'sin' : '' })}"><span class="ac-ico">${tag === 'last' ? '🌙' : '🚶'}</span><span class="grow"><span class="title">${tag === 'last' ? 'Última posible' : 'Próxima'}: ${fmt(x.dep)} → ${fmt(x.arr)}</span><span class="sub">${esc(rides.join(' + '))}${w ? ` y ${fmtDur(w)} andando` : ''}</span></span><span class="chev">›</span></a>`); };
+      for (const r of cands) {
         try {
-          const [A2, B2] = await Promise.all([resolveEndpoint(O.code, O.label, c), resolveEndpoint(D.code, D.label, c)]);
+          const B2 = await resolveEndpoint(D.code, D.label, { m: 'walk', r }), A2 = await resolveEndpoint(O.code, O.label, acc.m === 'bike' ? acc : { m: 'walk', r: Math.max(acc.r, 15) });
           if (rid !== renderId) return;
-          if (!Vv) splitAccess(A2, B2);
-          const o2 = searchTrips(day.D, A2, B2, Vv, stay, ref, 'salir', 3).filter(x => x.dep >= ref && x.arr < bestArr - 5);
-          markBike(o2, A2, B2);
-          const ico = c.m === 'bike' ? '🚲' : '🚶';
-          if (o2.length) { const x = o2[0], ps = x.parts || [{ j: x }], ls = ps.flatMap(p => p.j.legs), rides = ls.filter(l => l.type === 'ride').map(l => NET.routes[l.r].n), ends = [ls[0], ls.at(-1)].filter(l => l && l.type === 'walk' && l.w > 0).map(l => l.w);
-            acts.push(`<a class="btn sm" href="${link({ ac: c.m, ar: c.r })}">${ico} ${fmt(x.dep)} → ${fmt(x.arr)} · ${esc(rides.join(' + '))}${ends.length ? ` · ${ends.join(' + ')} min ${c.m === 'bike' ? 'en bici' : 'andando'}` : ''}</a>`); }
-          else acts.push(`<a class="btn sm" href="${link({ ac: c.m, ar: c.r })}">${ico} ${c.m === 'bike' ? 'En bici' : 'Andando'} hasta ${c.r} min</a>`);
+          splitAccess(A2, B2); markBike([], A2, B2);
+          const nx = searchTrips(day.D, A2, B2, null, 0, ref, 'salir', 2).filter(x => x.dep >= ref && x.arr < bestArr - 5)[0];
+          const last = lateHour || !firstF ? lastTrip(day.D, A2, B2, ref) : null;
+          const okN = nx && nx.arr - ref < wD, okL = last && !hasLast && last.arr - last.dep < wD && (!okN || last.dep > nx.dep);
+          if (okN) row(nx, 'next', r); if (okL) { row(last, 'last', r); hasLast = true; }
+          if (rows.length >= 3) break;
         } catch { }
       }
-      const el = $('#altacts', box); if (el) el.innerHTML = acts.join('') || '<span class="small muted">Tampoco hay nada mejor con paradas más lejanas.</span>';
+      if (wD <= 150) rows.push(`<a class="li" href="https://www.google.com/maps/dir/?api=1&origin=${gm(A)}&destination=${gm(B)}&travelmode=walking" target="_blank" rel="noopener"><span class="ac-ico">🚶</span><span class="grow"><span class="title">Directo andando: ${fmtDur(wD)}</span><span class="sub">~${fmtDist(Math.round(dd * ACC.walk.det))} · ruta en Google Maps</span></span><span class="chev">↗</span></a>`);
+      if (acc.m !== 'bike' && dd != null) { const bm = Math.round(dd * ACC.bike.det / ACC.bike.mpm); if (bm <= 60) rows.push(`<a class="li" href="https://www.google.com/maps/dir/?api=1&origin=${gm(A)}&destination=${gm(B)}&travelmode=bicycling" target="_blank" rel="noopener"><span class="ac-ico">🚲</span><span class="grow"><span class="title">Directo en bici: ${fmtDur(bm)}</span><span class="sub">~${fmtDist(Math.round(dd * ACC.bike.det))} · ruta en Google Maps</span></span><span class="chev">↗</span></a>`); }
+      const el = $('#altacts', box); if (el) el.innerHTML = rows.join('') || '<div class="small muted" style="padding:8px 0">Tampoco hay nada mejor caminando más.</div>';
     }, 30);
   }
   if (!V && O.code.startsWith('n:') && D.code.startsWith('n:') && !A.town && !B.town) $('#extra', out).insertAdjacentHTML('afterbegin', `<div class="card small"><a href="#/directos?${qs({ o: O.code.slice(2), d: D.code.slice(2) })}">Ver todos los buses directos del Consorcio entre ${esc(A.label)} y ${esc(B.label)} (horario oficial) ›</a></div>`);
@@ -589,11 +631,13 @@ function splitAccess(A, B) {
   for (const [k, a] of [...A.access]) { const b = B.access.get(k); if (!b) continue; c++; if (a.w <= b.w) B.access.delete(k); else A.access.delete(k); }
   return c;
 }
+// La bici se usa para llegar a la primera parada (y dejarla allí); desde la última parada se va andando
+const endAcc = acc => acc.m === 'bike' ? { m: 'walk', r: 15 } : acc;
 function markBike(opts, A, B) {
   if (A.accMode !== 'bike') return;
   opts.forEach(j => { const ps = j.parts || [{ j }]; const f = ps[0].j.legs[0], l = ps[ps.length - 1].j.legs.at(-1);
     if (!A.urban && f && f.type === 'walk' && f.first && f.m > 400) f.bike = true;
-    if (!B.urban && l && l.type === 'walk' && l.final && l.m > 400) l.bike = true; });
+    if (!B.urban && B.accMode === 'bike' && l && l.type === 'walk' && l.final && l.m > 400) l.bike = true; });
 }
 function legLabel(l) { const r = NET.routes[l.r]; return rBadge(r); }
 function optCard(j, i, isTodayF) {
@@ -964,6 +1008,7 @@ async function viewParadas(q, rid) {
     catch (e) { $('#msg').textContent = e.message; }
   };
   draw();
+  if (!$('#s').value && await geoGranted() && rid === renderId) $('#near').click();
 }
 
 /* ================== Vista: Mapa completo con selector de línea ================== */
@@ -1074,8 +1119,8 @@ function viewMas() {
   };
   const stopItem = k => { const i = NET?.byKey.get(k); return i == null ? '' : `<a class="li" href="#/parada/${esc(k)}"><span style="display:flex;gap:3px">${stopModes(i).slice(0, 2).map(modeChip).join('')}</span><span class="grow"><span class="title">${esc(stopName(i))}</span><span class="sub">${esc(nucName(NET.stops[i][4]))}</span></span><span class="chev">›</span></a>`; };
   const favRutas = f.rutas.map(t => `<a class="li" href="#/ruta?${esc(qs(t.q))}"><span class="ac-ico">🧭</span><span class="grow title">${esc(t.label)}</span><span class="chev">›</span></a>`).join('') + f.trips.map(t => `<a class="li" href="#/directos?${esc(qs({ o: t.q.o, d: t.q.d }))}"><span class="ac-ico">🚌</span><span class="grow title">${esc(t.label)}</span><span class="chev">›</span></a>`).join('');
-  const favLin = f.lineas.map(lineItem).join(''), favPar = f.paradas.map(stopItem).join('');
-  main.innerHTML = (favRutas || favLin || favPar ? (favRutas ? sec('★ Rutas favoritas', favRutas) : '') + (favLin ? sec('★ Líneas favoritas', favLin) : '') + (favPar ? sec('★ Paradas favoritas', favPar) : '')
+  const favLin = f.lineas.map(lineItem).join(''), favPar = f.paradas.map(stopItem).join(''), home = store.get('home', null);
+  main.innerHTML = `<div class="card"><div class="hdr"><div class="grow"><h2>🏠 Mi casa</h2><div class="small muted">${home ? esc(home.label) : 'Busca tu casa como destino y toca 🏠 en el resultado para guardarla.'}</div></div>${home ? '<button class="btn sm" id="homex" type="button">Quitar</button>' : ''}</div></div>` + (favRutas || favLin || favPar ? (favRutas ? sec('★ Rutas favoritas', favRutas) : '') + (favLin ? sec('★ Líneas favoritas', favLin) : '') + (favPar ? sec('★ Paradas favoritas', favPar) : '')
     : `<div class="card"><h2>★ Favoritos</h2><div class="empty small">Aún no tienes ninguno. Toca ☆ en una ruta, línea o parada para tenerla aquí a mano.</div></div>`) +
     taxiCard('Taxi') +
     `<div class="card"><h2>Enlaces oficiales</h2><div class="list">
@@ -1085,6 +1130,7 @@ function viewMas() {
     <div class="card"><h2>Instalar en el móvil</h2><div class="small muted">Se abre como una app y funciona sin conexión con lo último que consultaste.</div><div class="actions">${installEvt ? '<button class="btn pri" id="inst">Instalar app</button>' : '<span class="small">En el navegador: menú ⋮ o Compartir → «Añadir a pantalla de inicio».</span>'}</div></div>
     <div class="card about"><img src="icon.svg" alt="" style="width:64px;height:64px;border-radius:16px"><h2>Ruta Verde</h2><p class="small"><b>App no oficial</b>, creada por un amante de la naturaleza y del transporte público, para que moverse por Sevilla y su área en bus, metro y tren sea más fácil.</p>
     <p class="small muted">Datos abiertos de la Red de Consorcios de Transporte de Andalucía, TUSSAM, Metro de Sevilla y Renfe Cercanías, que se actualizan solos cada día. Horarios programados, no en tiempo real: ante cualquier duda, confirma en las webs oficiales. Los favoritos se guardan solo en este dispositivo.</p></div>`;
+  const hx = $('#homex'); if (hx) hx.onclick = () => { store.set('home', null); toast('Casa quitada'); viewMas(); };
   const ib = $('#inst'); if (ib) ib.onclick = async () => { installEvt.prompt(); await installEvt.userChoice; installEvt = null; viewMas(); };
 }
 

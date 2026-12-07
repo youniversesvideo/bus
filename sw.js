@@ -1,6 +1,6 @@
 // Service worker: la app funciona sin conexión con lo último consultado.
-const VERSION = 'v20';
-const SHELL = ['./', './index.html', './i18n.js?v=20', './app.js?v=20', './router.js?v=20', './manifest.webmanifest', './icon.svg', './icon-192.png', './apple-touch-icon.png'];
+const VERSION = 'v21';
+const SHELL = ['./', './index.html', './i18n.js?v=21', './app.js?v=21', './router.js?v=21', './manifest.webmanifest', './icon.svg', './icon-192.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open('shell-' + VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

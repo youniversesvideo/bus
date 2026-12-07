@@ -100,6 +100,14 @@
     'No se pudo conectar con el Consorcio; algunas funciones no estarán.': "Couldn't connect to the Consorcio; some features won't be available.",
     'No se pudo cargar una librería (¿sin conexión?)': 'A library could not be loaded (offline?)',
     'Ruta Verde · transporte público en Sevilla': 'Ruta Verde · public transport in Seville',
+    '🌙 Si se te pasa el último': '🌙 If you miss the last one', 'Volver a casa': 'Go home', 'Tu casa': 'Your home', 'A casa ›': 'Home ›', '🏠 Volver a casa': '🏠 Go home', '🏠 Tu casa': '🏠 Your home', '🏠 Mi casa': '🏠 My home', '🏠 A casa': '🏠 Home',
+    'Busca tu casa como destino y toca 🏠 en el resultado para guardarla. Después, con un toque, tendrás la vuelta desde donde estés.': "Search for your home as a destination and tap 🏠 on the result to save it. Then, with one tap, you'll get the way back from wherever you are.",
+    'Busca tu casa como destino y toca 🏠 en el resultado para guardarla.': 'Search for your home as a destination and tap 🏠 on the result to save it.',
+    'Quitar': 'Remove', 'Casa quitada': 'Home removed', 'Guardado como tu casa': 'Saved as your home', 'Es tu casa (toca para quitarla)': 'This is your home (tap to remove)', 'Guardar el destino como mi casa': 'Save the destination as my home',
+    '⏰ Últimos de hoy': "⏰ Today's last departures", 'Calculando…': 'Calculating…', 'Horario programado: deja margen.': 'Scheduled times: leave some margin.',
+    'Hoy ya no queda ninguno · mira los primeros de mañana': "None left today · see tomorrow's first ones",
+    'Metro, tren o bus hasta lo más cerca posible y el resto andando (p. ej. del metro de Cavaleri o San Juan Bajo a Gelves, o desde Triana por el Puente de Hierro).': 'Metro, train or bus as close as possible and walk the rest (e.g. from Cavaleri or San Juan Bajo metro to Gelves, or from Triana over the Puente de Hierro).',
+    'Tampoco hay nada mejor caminando más.': 'Nothing better walking further either.', 'máx. 90 min': 'max. 90 min',
     'Sevilla (centro)': 'Sevilla (centre)', 'ahora': 'now', 'dirección': 'direction', 'hacia': 'towards', 'ruta combinada': 'combined route',
     '⬇︎ Horario PDF': '⬇︎ Timetable PDF', '⬇︎ PDF resumido': '⬇︎ Summary PDF', '🚶 Cómo llegar': '🚶 Directions', 'Sin parar (solo paso)': 'No stop (just pass through)'
   };
@@ -151,6 +159,9 @@
     [/Mapa © Esri · datos ©/g, 'Map © Esri · data ©'], [/datos ©/g, 'data ©'],
     [/ (mañana|hoy)\.$/g, (_, d) => d === 'hoy' ? ' today.' : ' tomorrow.'], [/\(centro\)/g, '(centre)'],
     [/desde (\d+\/\d+\/\d+)/g, 'from $1'], [/(\d+) salidas? (lunes|martes|miércoles|jueves|viernes|sábado|domingo|festivo)/g, (_, n, d) => n + ' departures ' + WDL[d]],
+    [/^Último: sale a las (\S+) \((?:en )?(.+?)\) · /g, (_, a, b) => 'Last one: leaves at ' + a + ' (' + (b === 'ahora' ? 'now' : 'in ' + b) + ') · '],
+    [/^(Última posible|Próxima): (.+)$/g, (_, a, b) => (a === 'Próxima' ? 'Next' : 'Latest possible') + ': ' + b], [/ y (\d+(?: h)?(?: \d+)?(?: min)?) andando$/g, ' and $1 walking'],
+    [/^Directo en bici: /g, 'Straight there by bike: '], [/^Directo andando: /g, 'Straight there on foot: '], [/ · ruta en Google Maps$/g, ' · route in Google Maps'],
     // Fechas y días
     [/\b(dom|lun|mar|mié|jue|vie|sáb) (\d+\/\d+)/g, (_, d, n) => WD[d] + ' ' + n],
     [/\((lunes|martes|miércoles|jueves|viernes|sábado|domingo|festivo)\)/g, (_, d) => '(' + WDL[d] + ')'],
