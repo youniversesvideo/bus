@@ -860,7 +860,8 @@ function toggleOpt(el, j, A, B, rid) {
     d.dataset.done = 1;
     const parts = j.parts || [{ j, A, B }];
     d.innerHTML = parts.map((p, k) => (k ? `<div class="viabox">📍 <b>Parada en ${esc(p.A.label)}</b><br><span class="small">Llegas a las ${fmt(parts[k - 1].j.arr)} · ${j.legs.find(l => l.type === 'via').stay ? 'te quedas ' + fmtDur(j.legs.find(l => l.type === 'via').stay) + ' · ' : ''}sigues a las ${fmt(p.j.dep)}</span></div>` : '') + timeline(p.j, p.A, p.B)).join('')
-      + `<div class="map small"></div>`;
+      + `<div class="map small"></div>`
+      + `<div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap"><a class="btn sm" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&origin=${gmLoc(parts[0].A)}&destination=${gmLoc(parts[parts.length - 1].B)}&travelmode=transit">🗺️ Ruta completa en Google Maps ↗</a></div><div class="tiny muted" style="margin-top:4px">Google Maps calcula su propia combinación en transporte público; puede no ser exactamente esta${parts.length > 1 ? ' y no incluye la parada intermedia' : ''}.</div>`;
     drawJourney($('.map', d), parts, rid);
     fillSevici(d);
   }
@@ -901,10 +902,23 @@ async function routed(profile, pts) {
   })().catch(() => null);
   ROUTED.set(key, pr); return pr;
 }
+// Texto de origen/destino para Google Maps (coordenadas, o el nombre del pueblo)
+const gmLoc = x => x.kind === 'n' || x.big || x.lat == null ? encodeURIComponent(String(x.label || '').replace(' (centro)', '') + ', Sevilla') : `${x.lat},${x.lon}`;
+// Botón de pantalla completa para cualquier mapa
+function addFullscreen(L, map, el) {
+  const c = L.control({ position: 'topright' });
+  c.onAdd = () => { const b = L.DomUtil.create('button', 'maploc fsbtn'); b.type = 'button'; b.innerHTML = '⛶'; b.title = 'Pantalla completa'; b.setAttribute('aria-label', b.title);
+    const set = on => { el.classList.toggle('mapfs', on); document.body.classList.toggle('noscroll', on); b.innerHTML = on ? '✕' : '⛶'; b.title = on ? 'Salir de pantalla completa' : 'Pantalla completa'; b.setAttribute('aria-label', b.title); setTimeout(() => map.invalidateSize(), 60); };
+    b.onclick = e => { e.stopPropagation(); set(!el.classList.contains('mapfs')); };
+    const esc2 = e => { if (e.key === 'Escape' && el.classList.contains('mapfs')) set(false); }; document.addEventListener('keydown', esc2);
+    window.addEventListener('hashchange', () => { if (el.classList.contains('mapfs')) set(false); });
+    L.DomEvent.disableClickPropagation(b); return b; };
+  c.addTo(map);
+}
 async function drawJourney(el, parts, rid) {
   try {
     const L = await getLeaflet(); if (rid !== renderId || !el.isConnected) return;
-    const map = L.map(el, { zoomControl: false, attributionControl: true }); tiles(L, map); L.control.zoom({ position: 'topright' }).addTo(map);
+    const map = L.map(el, { zoomControl: false, attributionControl: true }); tiles(L, map); L.control.zoom({ position: 'topright' }).addTo(map); addFullscreen(L, map, el);
     const pts = [], later = []; const ll = i => [NET.lat[i], NET.lon[i]];
     const pathLen = a => a.reduce((s2, p, i) => i ? s2 + dist(a[i - 1][0], a[i - 1][1], p[0], p[1]) : 0, 0);
     map.attributionControl.addAttribution('Rutas: <a href="https://routing.openstreetmap.de" target="_blank" rel="noopener">OSRM / FOSSGIS</a>');
@@ -1096,7 +1110,7 @@ async function viewLineaCtas(id, q, rid) {
     body.innerHTML = `<div class="card"><div class="map" id="map"></div><div class="small muted legend" style="margin-top:8px"><span>━ Ida</span><span>┅ Vuelta</span><span>● Parada (tócala)</span></div></div>`;
     try {
       const L = await getLeaflet(); if (rid !== renderId) return;
-      const map = L.map('map'); tiles(L, map);
+      const map = L.map('map'); tiles(L, map); addFullscreen(L, map, $('#map'));
       const poly = a => (a || []).map(e => String(Array.isArray(e) ? e[0] : e).split(',').slice(0, 2).map(Number)).filter(p => p.length === 2 && p.every(isFinite) && p[0]);
       const c = '#' + (color || '0b7a55'); const layers = [];
       const pi = poly(l.polilineaIda).length ? poly(l.polilineaIda) : poly(l.polilinea), pv = poly(l.polilineaVuelta);
@@ -1175,7 +1189,7 @@ async function viewLineaGtfs(key, q, rid) {
     body.innerHTML = `<div class="card"><div class="map" id="map"></div></div>`;
     try {
       const L = await getLeaflet(); if (rid !== renderId) return;
-      const map = L.map('map'); tiles(L, map); const c = routeColor(r); const all = [];
+      const map = L.map('map'); tiles(L, map); addFullscreen(L, map, $('#map')); const c = routeColor(r); const all = [];
       dirs.forEach((d, i) => { const pts = d.canon.s.map(s => [NET.lat[s], NET.lon[s]]); all.push(...pts); L.polyline(pts, { color: c, weight: i === di ? 6 : 3, opacity: i === di ? .9 : .45, dashArray: i === di ? null : '6 8' }).addTo(map); });
       C.s.forEach(s => L.circleMarker([NET.lat[s], NET.lon[s]], { radius: 6, color: '#fff', weight: 2, fillColor: c, fillOpacity: 1 }).addTo(map).bindPopup(`<b>${esc(stopName(s))}</b><br><a href="#/parada/${esc(NET.stops[s][0])}">Próximas salidas</a>`));
       map.fitBounds(L.latLngBounds(all), { padding: [20, 20] });
@@ -1254,7 +1268,7 @@ async function viewParadas(q, rid) {
     $('#s').closest('.field').hidden = true;
     $('#body').innerHTML = `<div class="card" style="padding:8px"><div class="map" id="map" style="height:62vh"></div><div class="small muted legend" style="margin:8px 4px 0">${Object.keys(MODE).map(m => `<span><span class="pin" style="display:inline-block;width:10px;height:10px;border-width:2px;background:${MODE[m].color};vertical-align:-1px"></span> ${MODE[m].short}</span>`).join('')}</div></div>`;
     const L = await getLeaflet(); if (rid !== renderId) return;
-    const map = L.map('map').setView(SEVILLA, 15); tiles(L, map);
+    const map = L.map('map').setView(SEVILLA, 15); tiles(L, map); addFullscreen(L, map, $('#map'));
     const layer = L.layerGroup().addTo(map);
     const draw = () => {
       layer.clearLayers(); const b = map.getBounds();
@@ -1296,9 +1310,9 @@ async function viewMapa(q, rid) {
   const optLabel = r => isLong(r) ? (r.t ? `${r.t} (${r.n})` : r.n) : r.t ? `${r.n} · ${r.t}` : r.n;
   const valLabel = v => { const r = NET.routes.find(x => routeVal(x) === v); return r ? optLabel(r) : 'Todas las paradas — elige una línea'; };
   main.classList.add('full');
-  main.innerHTML = `<div class="mapbar"><input type="hidden" id="ln" value=""><button type="button" class="lnbtn" id="lnbtn" aria-haspopup="dialog"><span class="grow" id="lnlbl">Todas las paradas — elige una línea</span><span aria-hidden="true">▾</span></button></div>
+  main.innerHTML = `<div class="mapbar"><input type="hidden" id="ln" value=""><div class="mbrow"><button type="button" class="lnbtn" id="lnbtn" aria-haspopup="dialog"><span class="grow" id="lnlbl">Todas las paradas — elige una línea</span><span aria-hidden="true">▾</span></button><button type="button" class="btn icon msbtn" id="msbtn" aria-label="Buscar un sitio" aria-expanded="false" title="Buscar un sitio">🔍</button></div></div>
     <div class="map fullmap" id="map"></div><div id="lninfo"></div>`;
-  $('.mapbar').insertAdjacentHTML('beforeend', `<form class="field mapsearch" id="msf" autocomplete="off"><input type="search" id="msq" placeholder="Paradas cerca de… (pueblo, calle o sitio)" aria-label="Buscar un sitio para ver sus paradas cercanas" value="${esc(q.cl || q.s || '')}"><button class="btn icon" type="submit" aria-label="Ver paradas cercanas">📍</button></form>`);
+  $('.mapbar').insertAdjacentHTML('beforeend', `<form class="field mapsearch" id="msf" autocomplete="off"${q.cl || q.s ? '' : ' hidden'}><input type="search" id="msq" placeholder="Paradas cerca de… (pueblo, calle o sitio)" aria-label="Buscar un sitio para ver sus paradas cercanas" value="${esc(q.cl || q.s || '')}"><button class="btn icon" type="submit" aria-label="Ver paradas cercanas">📍</button></form>`);
   const L = await getLeaflet(); if (rid !== renderId) return;
   const map = L.map('map', { zoomControl: false }).setView(SEVILLA, 13); tiles(L, map); L.control.zoom({ position: 'topright' }).addTo(map);
   const stopsLayer = L.layerGroup().addTo(map), lineLayer = L.layerGroup().addTo(map);
@@ -1388,7 +1402,7 @@ async function viewMapa(q, rid) {
   let RUTAS = null; const loadRutas = () => RUTAS ||= fetch(DATA + 'rutas.json').then(r => r.ok ? r.json() : { r: [] }).catch(() => ({ r: [] }));
   const go = it => '#/ruta?' + qs({ d: it.code, dl: it.label });
   const pin = (n, col) => L.divIcon({ className: '', html: `<div class="nearpin" style="background:${col}">${n}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] });
-  const closePanel = () => { manyOn = false; nearLayer.clearLayers(); $('#msq').value = ''; history.replaceState(null, '', '#/mapa'); $('#lninfo').innerHTML = ''; drawStops(); };
+  const closePanel = () => { manyOn = false; nearLayer.clearLayers(); $('#msq').value = ''; msShow(false); history.replaceState(null, '', '#/mapa'); $('#lninfo').innerHTML = ''; drawStops(); };
   const showMany = (list, title) => {
     manyOn = true; stopsLayer.clearLayers(); current = ''; $('#ln').value = ''; $('#lnlbl').textContent = valLabel(''); lineLayer.clearLayers(); nearLayer.clearLayers();
     history.replaceState(null, '', '#/mapa?' + qs({ s: title }));
@@ -1420,6 +1434,8 @@ async function viewMapa(q, rid) {
     const ph = ($('.nearlist')?.offsetHeight || 200) + 20;
     map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [30, 30], paddingBottomRight: [60, ph], maxZoom: 16 });
   };
+  const msShow = on => { $('#msf').hidden = !on; $('#msbtn').setAttribute('aria-expanded', String(on)); $('#msbtn').classList.toggle('on', on); if (on) $('#msq').focus(); setTimeout(() => map.invalidateSize(), 50); };
+  $('#msbtn').onclick = () => msShow($('#msf').hidden);
   autocomplete($('#msq'), it => { picked = it; if (!it) return; it.ri != null ? showRuta(it) : showNear(it.code, it.label); });
   $('#msf').onsubmit = async e => { e.preventDefault(); $('#msq').blur(); const v = $('#msq').value.trim(); if (!v) return;
     if (picked && picked.label === v) return picked.ri != null ? showRuta(picked) : showNear(picked.code, picked.label);
@@ -1520,7 +1536,7 @@ async function viewParada(key, q, rid) {
   } catch (e) { $('#sv').innerHTML = `<div class="note">${esc(e.message)}</div>`; }
   try {
     const L = await getLeaflet(); if (rid !== renderId) return;
-    const map = L.map('map').setView([la, lo], 17); tiles(L, map);
+    const map = L.map('map').setView([la, lo], 17); tiles(L, map); addFullscreen(L, map, $('#map'));
     sibs.forEach(j => L.circleMarker([NET.lat[j], NET.lon[j]], { radius: 9, color: '#fff', weight: 3, fillColor: MODE[stopModes(j)[0] || 'bus'].color, fillOpacity: 1 }).addTo(map));
     nearby.forEach(([j]) => L.circleMarker([NET.lat[j], NET.lon[j]], { radius: 6, color: '#fff', weight: 2, fillColor: MODE[stopModes(j)[0] || 'bus'].color, fillOpacity: .8 }).addTo(map).bindPopup(`<a href="#/parada/${esc(NET.stops[j][0])}">${esc(stopName(j))}</a>`));
   } catch { $('#map')?.parentElement.remove(); }

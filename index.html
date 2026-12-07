@@ -176,7 +176,10 @@ input.bigin{font-size:18px;min-height:54px;font-weight:600;border-width:2px}
 main.full{padding:0;max-width:none}
 .mapbar{position:sticky;top:var(--hdr);z-index:500;padding:8px 10px;background:var(--bg)}
 .mapbar select{font-weight:600}
-.mapsearch{margin-top:6px;position:relative}
+.mapsearch{margin-top:6px;position:relative}.mapsearch[hidden]{display:none}
+.mbrow{display:flex;gap:6px;align-items:stretch}.mbrow .lnbtn{flex:1;min-width:0}.msbtn{flex:none;width:46px;font-size:17px}.msbtn.on{background:var(--pri);color:#fff;border-color:var(--pri)}
+.map.mapfs,#map.mapfs{position:fixed!important;inset:0;z-index:3500;height:100%!important;width:100%!important;border-radius:0!important;margin:0!important}
+.maploc.fsbtn{font-size:17px}
 .maploc.sevibtn.on,.maploc.poibtn.on{background:var(--pri);color:#fff}
 .poichips{display:flex;flex-wrap:wrap;gap:6px;padding:0 2px 12px}.poichips .chipbtn{cursor:pointer;user-select:none}
 .sevici{display:block;margin-top:4px;font-size:12.5px}.sevici:empty{display:none}
@@ -280,8 +283,8 @@ footer.foot{font-size:12px;color:var(--muted);text-align:center;padding:8px 12px
   <a href="#/paradas" data-tab="paradas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></svg>Paradas</a>
   <a href="#/mas" data-tab="mas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>Más</a>
 </nav>
-<script src="i18n.js?v=48"></script>
-<script src="router.js?v=48"></script>
-<script src="app.js?v=48"></script>
+<script src="i18n.js?v=49"></script>
+<script src="router.js?v=49"></script>
+<script src="app.js?v=49"></script>
 </body>
 </html>
