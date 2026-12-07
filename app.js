@@ -104,8 +104,11 @@ const NOUN = { bus: 'autobús', urb: 'autobús', tram: 'tranvía', metro: 'metro
 const TAXIS = [['Radio Taxi Sevilla', '954580000', '954 580 000'], ['Tele Taxi Sevilla', '954622222', '954 622 222'], ['Radio Taxi Giralda', '954675555', '954 675 555'], ['Taxi adaptado (movilidad reducida)', '954476060', '954 476 060']];
 const taxiCard = (title = 'Pide un taxi') => `<div class="card"><h2>🚕 ${title}</h2><div class="list">${TAXIS.map(([n, t, f]) => `<a class="li" href="tel:+34${t}"><span class="ac-ico">📞</span><span class="grow"><span class="title">${n}</span><span class="sub">${f}</span></span><span class="chev">›</span></a>`).join('')}</div><div class="tiny muted" style="margin-top:6px">Teléfonos de la web de turismo de Sevilla. En los pueblos suele haber parada de taxi junto al ayuntamiento.</div></div>`;
 const modesOf = mask => Object.keys(BIT).filter(m => mask & BIT[m]);
-const routeColor = r => r && r.c && /^[0-9a-f]{6}$/i.test(r.c) ? '#' + r.c : MODE[r?.m]?.color || 'var(--pri)';
-const routeTc = r => r && r.tc && /^[0-9a-f]{6}$/i.test(r.tc) ? '#' + r.tc : '#fff';
+const lum = h => { const v = parseInt(h, 16), c = [v >> 16, (v >> 8) & 255, v & 255].map(x => { x /= 255; return x <= .03928 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }); return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]; };
+// colores casi blancos (algunos trenes de Renfe) no se distinguen: se usa el color del modo
+const okColor = r => r && r.c && /^[0-9a-f]{6}$/i.test(r.c) && lum(r.c) < .8;
+const routeColor = r => okColor(r) ? '#' + r.c : MODE[r?.m]?.color || 'var(--pri)';
+const routeTc = r => { if (!okColor(r)) return '#fff'; if (lum(r.c) > .45) return '#14201b'; return r.tc && /^[0-9a-f]{6}$/i.test(r.tc) && lum(r.tc) > .45 ? '#' + r.tc : '#fff'; };
 const rBadge = (r, big) => `<span class="badge" style="--c:${routeColor(r)};--tc:${routeTc(r)}">${ICON[r.m] || ''}${esc(r.n || '?')}</span>`;
 const modeChip = m => `<span class="mode" style="background:${MODE[m].color}" title="${esc(MODE[m].label)}">${ICON[m]}</span>`;
 
