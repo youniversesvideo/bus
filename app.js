@@ -224,7 +224,7 @@ function townIn(q) {
 // Sitios de interés (OpenStreetMap, se actualizan cada noche)
 const CAT_WORDS = { 'Iglesia': ['iglesia', 'parroquia', 'capilla', 'ermita', 'templo', 'basilica', 'catedral', 'convento'], 'Mercado': ['mercado', 'mercado de abastos', 'abastos'],
   'Hospital': ['hospital'], 'Centro de salud': ['centro de salud', 'ambulatorio', 'consultorio', 'medico', 'clinica'], 'Farmacia': ['farmacia'], 'Ayuntamiento': ['ayuntamiento', 'ayto'],
-  'Colegio': ['colegio', 'cole', 'escuela', 'ceip'], 'Universidad': ['universidad', 'facultad'], 'Instituto': ['instituto', 'ies'], 'Biblioteca': ['biblioteca'],
+  'Colegio': ['colegio', 'cole', 'escuela', 'ceip', 'primaria', 'concertado'], 'Universidad': ['universidad', 'facultad', 'escuela tecnica', 'etsi', 'campus', 'uni', 'universitario'], 'Instituto': ['instituto', 'ies', 'i e s', 'secundaria', 'bachillerato', 'formacion profesional', 'fp'], 'Guardería': ['guarderia', 'escuela infantil', 'infantil'], 'Academia': ['academia', 'escuela de idiomas', 'idiomas'], 'Conservatorio': ['conservatorio', 'escuela de musica'], 'Biblioteca': ['biblioteca'],
   'Policía': ['policia', 'guardia civil', 'comisaria'], 'Correos': ['correos', 'oficina de correos'], 'Teatro': ['teatro'], 'Cine': ['cine'], 'Juzgado': ['juzgado'],
   'Centro cívico': ['centro civico'], 'Estación de autobuses': ['estacion de autobuses'], 'Polideportivo': ['polideportivo', 'piscina', 'pabellon'], 'Estadio': ['estadio', 'campo de futbol'],
   'Parque': ['parque'], 'Supermercado': ['supermercado', 'super'], 'Centro comercial': ['centro comercial', 'comercial'], 'Museo': ['museo'], 'Monumento': ['monumento'], 'Hotel': ['hotel'],
@@ -233,7 +233,12 @@ const CAT_WORDS = { 'Iglesia': ['iglesia', 'parroquia', 'capilla', 'ermita', 'te
 const sing = w => /[lnrdzj]es$/.test(w) && w.length > 4 ? w.slice(0, -2) : /s$/.test(w) && w.length > 3 ? w.slice(0, -1) : w;
 const STOPW = new Set(['de', 'del', 'la', 'el', 'los', 'las', 'en', 'y', 'un', 'una', 'a', 'al']);
 let POIS = null, lastPos = null;
-function loadPois() { return POIS ||= fetch(DATA + 'pois.json').then(r => r.ok ? r.json() : null).then(d => d && { cats: d.cats, p: d.p.map(([n, c, la, lo]) => ({ n, c, la: la / 1e5, lo: lo / 1e5, s: norm(n) })) }).catch(() => (POIS = null)); }
+function loadPois() { return POIS ||= fetch(DATA + 'pois.json').then(r => r.ok ? r.json() : null).then(d => { if (!d) return null;
+  const cats = d.cats.slice(), ix = n => { let i = cats.indexOf(n); if (i < 0) { cats.push(n); i = cats.length - 1; } return i; };
+  const iC = ix('Colegio'), iI = ix('Instituto'), iU = ix('Universidad');
+  // En OpenStreetMap los institutos y algunas facultades están como «colegio»: se reclasifican por el nombre
+  return { cats, p: d.p.map(([n, c, la, lo]) => { if (c === iC || c === iI) { if (/\b(I\.?\s?E\.?\s?S\.?|Instituto|Educaci[oó]n Secundaria|Bachillerato|Formaci[oó]n Profesional|C\.?I\.?F\.?P)\b/i.test(n)) c = iI; else if (/\b(Facultad|Universidad|Escuela T[eé]cnica|E\.?T\.?S\.?I|Campus)\b/i.test(n)) c = iU; }
+    return { n, c, la: la / 1e5, lo: lo / 1e5, s: norm(n) }; }) }; }).catch(() => (POIS = null)); }
 // posición reciente sin esperar (solo si ya hay permiso)
 async function quickPos() {
   if (lastPos && Date.now() - lastPos.t < 600000) return lastPos;

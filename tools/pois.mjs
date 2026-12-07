@@ -14,9 +14,10 @@ const CATS = [
   ['leisure', 'sports_centre', 'Polideportivo'], ['leisure', 'stadium', 'Estadio'], ['leisure', 'park', 'Parque'],
   ['shop', 'supermarket', 'Supermercado'], ['shop', 'mall', 'Centro comercial'], ['tourism', 'museum', 'Museo'],
   ['tourism', 'attraction', 'Monumento'], ['tourism', 'hotel', 'Hotel'], ['landuse', 'cemetery', 'Cementerio'], ['railway', 'station', 'Estación'],
+  ['building', 'university', 'Universidad'], ['building', 'school', 'Colegio'], ['building', 'college', 'Instituto'], ['amenity', 'kindergarten', 'Guardería'], ['amenity', 'language_school', 'Academia'], ['amenity', 'music_school', 'Conservatorio'],
   ['building', 'church', 'Iglesia'], ['building', 'chapel', 'Iglesia'], ['building', 'cathedral', 'Iglesia'], ['historic', 'church', 'Iglesia']
 ];
-const NEED_NAME = new Set(['park', 'attraction', 'hotel', 'station', 'stadium', 'sports_centre']);
+const NEED_NAME = new Set(['park', 'attraction', 'hotel', 'station', 'stadium', 'sports_centre', 'university', 'school', 'college', 'language_school']);
 const byKey = new Map(CATS.map(([k, v], i) => [k + '=' + v, i]));
 const group = {};
 for (const [k, v] of CATS) (group[k] ||= []).push(v);
@@ -46,6 +47,7 @@ for (const e of els) {
   const name = (t.name || '').trim();
   if (!name && NEED_NAME.has(val)) continue;
   const k = ci + '|' + name + '|' + la.toFixed(3) + ',' + lo.toFixed(3); if (seen.has(k)) continue; seen.add(k);
+  if (name && out.some(o => o[0] === name && Math.abs(o[2] - la * 1e5) < 150 && Math.abs(o[3] - lo * 1e5) < 180)) continue;
   out.push([name, ci, Math.round(la * 1e5), Math.round(lo * 1e5)]);
 }
 writeFileSync('data/pois.json', JSON.stringify({ cats: CATS.map(c => c[2]), p: out, generated: new Date().toISOString(), source: '© colaboradores de OpenStreetMap (ODbL)' }));
