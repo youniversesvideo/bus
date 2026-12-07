@@ -1303,8 +1303,11 @@ async function viewMapa(q, rid) {
   const map = L.map('map', { zoomControl: false }).setView(SEVILLA, 13); tiles(L, map); L.control.zoom({ position: 'topright' }).addTo(map);
   const stopsLayer = L.layerGroup().addTo(map), lineLayer = L.layerGroup().addTo(map);
   let current = '';
+  let manyOn = false; // resultados de una búsqueda en pantalla
   const drawStops = () => {
     stopsLayer.clearLayers(); if (current) return;
+    // con sitios de interés o resultados de búsqueda a la vista, las paradas solo si se piden
+    if ((store.get('poiSel', []).length || manyOn) && !store.get('poiStops', false)) { if (!$('.nearlist') && !manyOn) $('#lninfo').innerHTML = ''; return; }
     const keepInfo = $('.nearlist');
     if (map.getZoom() < 15) { if (!keepInfo) $('#lninfo').innerHTML = '<div class="maphint">Acércate para ver las paradas, o elige una línea arriba.</div>'; return; }
     if (!keepInfo) $('#lninfo').innerHTML = '<div class="maphint">Toca una parada para ver sus próximas salidas.</div>';
@@ -1385,9 +1388,9 @@ async function viewMapa(q, rid) {
   let RUTAS = null; const loadRutas = () => RUTAS ||= fetch(DATA + 'rutas.json').then(r => r.ok ? r.json() : { r: [] }).catch(() => ({ r: [] }));
   const go = it => '#/ruta?' + qs({ d: it.code, dl: it.label });
   const pin = (n, col) => L.divIcon({ className: '', html: `<div class="nearpin" style="background:${col}">${n}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] });
-  const closePanel = () => { nearLayer.clearLayers(); $('#msq').value = ''; history.replaceState(null, '', '#/mapa'); $('#lninfo').innerHTML = ''; drawStops(); };
+  const closePanel = () => { manyOn = false; nearLayer.clearLayers(); $('#msq').value = ''; history.replaceState(null, '', '#/mapa'); $('#lninfo').innerHTML = ''; drawStops(); };
   const showMany = (list, title) => {
-    current = ''; $('#ln').value = ''; $('#lnlbl').textContent = valLabel(''); lineLayer.clearLayers(); nearLayer.clearLayers();
+    manyOn = true; stopsLayer.clearLayers(); current = ''; $('#ln').value = ''; $('#lnlbl').textContent = valLabel(''); lineLayer.clearLayers(); nearLayer.clearLayers();
     history.replaceState(null, '', '#/mapa?' + qs({ s: title }));
     const mk = [];
     list.forEach((it, k) => { const m = L.marker([it.la, it.lo], { icon: pin(k + 1, it.ri != null ? (it.ico === '🚲' ? '#1a73e8' : '#0b7a55') : '#c2185b') }).addTo(nearLayer)
@@ -1469,12 +1472,12 @@ async function viewMapa(q, rid) {
   map.on('moveend', () => { if (poiSel.size) drawPois(); });
   const pc = L.control({ position: 'topright' }); pc.onAdd = () => { const d = L.DomUtil.create('button', 'maploc poibtn'); d.type = 'button'; d.textContent = '🏛️'; d.title = 'Sitios de interés por tipo'; d.setAttribute('aria-label', d.title);
     d.onclick = ev => { ev.stopPropagation();
-      const bg = openSheet('Sitios de interés en el mapa', `<div class="small muted" style="margin-bottom:8px">Elige qué tipos de sitio quieres ver. Toca uno en el mapa para ver cómo llegar.</div>${POI_GROUPS.map(([t, col, cs], gi) => `<details class="sec" ${cs.some(c => poiSel.has(c)) ? 'open' : ''}><summary><span class="secdot" style="background:${col}">${t.split(' ')[0]}</span><span class="grow"><b>${esc(t.slice(t.indexOf(' ') + 1))}</b></span><button type="button" class="btn sm" data-all="${gi}">Todos</button><span class="secarrow" aria-hidden="true">▾</span></summary><div class="chips poichips">${cs.map(c => `<label class="chipbtn${poiSel.has(c) ? ' on' : ''}"><input type="checkbox" value="${esc(c)}" ${poiSel.has(c) ? 'checked' : ''} hidden>${esc(c)}</label>`).join('')}</div></details>`).join('')}<div class="row" style="gap:8px;margin-top:12px"><button type="button" class="btn grow" id="poiclr">Quitar todo</button><button type="button" class="btn pri grow" id="poiok">Ver en el mapa</button></div>`);
-      const sync = () => $$('input[type=checkbox]', bg).forEach(i => i.parentElement.classList.toggle('on', i.checked));
-      $$('input[type=checkbox]', bg).forEach(i => i.onchange = sync);
+      const bg = openSheet('Sitios de interés en el mapa', `<div class="small muted" style="margin-bottom:8px">Elige qué tipos de sitio quieres ver. Toca uno en el mapa para ver cómo llegar.</div>${POI_GROUPS.map(([t, col, cs], gi) => `<details class="sec" ${cs.some(c => poiSel.has(c)) ? 'open' : ''}><summary><span class="secdot" style="background:${col}">${t.split(' ')[0]}</span><span class="grow"><b>${esc(t.slice(t.indexOf(' ') + 1))}</b></span><button type="button" class="btn sm" data-all="${gi}">Todos</button><span class="secarrow" aria-hidden="true">▾</span></summary><div class="chips poichips">${cs.map(c => `<label class="chipbtn${poiSel.has(c) ? ' on' : ''}"><input type="checkbox" value="${esc(c)}" ${poiSel.has(c) ? 'checked' : ''} hidden>${esc(c)}</label>`).join('')}</div></details>`).join('')}<label class="row small" style="gap:8px;margin-top:10px;align-items:center;cursor:pointer"><input type="checkbox" id="poistops" ${store.get('poiStops', false) ? 'checked' : ''}> Mostrar también las paradas de bus, metro y tren</label><div class="row" style="gap:8px;margin-top:12px"><button type="button" class="btn grow" id="poiclr">Quitar todo</button><button type="button" class="btn pri grow" id="poiok">Ver en el mapa</button></div>`);
+      const sync = () => $$('.poichips input[type=checkbox]', bg).forEach(i => i.parentElement.classList.toggle('on', i.checked));
+      $$('.poichips input[type=checkbox]', bg).forEach(i => i.onchange = sync);
       $$('[data-all]', bg).forEach(bt => bt.onclick = e => { e.preventDefault(); e.stopPropagation(); const cs = POI_GROUPS[+bt.dataset.all][2], boxes = $$('input', bt.closest('details')); const on = !boxes.every(x => x.checked); boxes.forEach(x => x.checked = on); bt.closest('details').open = true; sync(); });
-      $('#poiclr', bg).onclick = () => { $$('input[type=checkbox]', bg).forEach(i => i.checked = false); sync(); };
-      $('#poiok', bg).onclick = () => { poiSel = new Set($$('input[type=checkbox]', bg).filter(i => i.checked).map(i => i.value)); store.set('poiSel', [...poiSel]); closeSheet(); if (poiSel.size && map.getZoom() < 13) map.setZoom(14); drawPois(); };
+      $('#poiclr', bg).onclick = () => { $$('.poichips input[type=checkbox]', bg).forEach(i => i.checked = false); sync(); };
+      $('#poiok', bg).onclick = () => { poiSel = new Set($$('.poichips input[type=checkbox]', bg).filter(i => i.checked).map(i => i.value)); store.set('poiSel', [...poiSel]); store.set('poiStops', $('#poistops', bg).checked); closeSheet(); if (poiSel.size && map.getZoom() < 13) map.setZoom(14); drawPois(); drawStops(); };
     };
     L.DomEvent.disableClickPropagation(d); return d; }; pc.addTo(map);
   if (poiSel.size) setTimeout(drawPois, 300);
