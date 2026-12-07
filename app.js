@@ -1073,10 +1073,10 @@ function viewMas() {
     const l = S.linea.get(String(id)); return l ? `<a class="li" href="#/linea/${esc(l.idLinea)}">${badge(l)}<span class="grow">${esc(lineTitle(l))}</span><span class="chev">›</span></a>` : '';
   };
   const stopItem = k => { const i = NET?.byKey.get(k); return i == null ? '' : `<a class="li" href="#/parada/${esc(k)}"><span style="display:flex;gap:3px">${stopModes(i).slice(0, 2).map(modeChip).join('')}</span><span class="grow"><span class="title">${esc(stopName(i))}</span><span class="sub">${esc(nucName(NET.stops[i][4]))}</span></span><span class="chev">›</span></a>`; };
-  main.innerHTML =
-    sec('★ Rutas favoritas', f.rutas.map(t => `<a class="li" href="#/ruta?${esc(qs(t.q))}"><span class="ac-ico">🧭</span><span class="grow title">${esc(t.label)}</span><span class="chev">›</span></a>`).join('') + f.trips.map(t => `<a class="li" href="#/directos?${esc(qs({ o: t.q.o, d: t.q.d }))}"><span class="ac-ico">🚌</span><span class="grow title">${esc(t.label)}</span><span class="chev">›</span></a>`).join('')) +
-    sec('★ Líneas favoritas', f.lineas.map(lineItem).join('')) +
-    sec('★ Paradas favoritas', f.paradas.map(stopItem).join('')) +
+  const favRutas = f.rutas.map(t => `<a class="li" href="#/ruta?${esc(qs(t.q))}"><span class="ac-ico">🧭</span><span class="grow title">${esc(t.label)}</span><span class="chev">›</span></a>`).join('') + f.trips.map(t => `<a class="li" href="#/directos?${esc(qs({ o: t.q.o, d: t.q.d }))}"><span class="ac-ico">🚌</span><span class="grow title">${esc(t.label)}</span><span class="chev">›</span></a>`).join('');
+  const favLin = f.lineas.map(lineItem).join(''), favPar = f.paradas.map(stopItem).join('');
+  main.innerHTML = (favRutas || favLin || favPar ? (favRutas ? sec('★ Rutas favoritas', favRutas) : '') + (favLin ? sec('★ Líneas favoritas', favLin) : '') + (favPar ? sec('★ Paradas favoritas', favPar) : '')
+    : `<div class="card"><h2>★ Favoritos</h2><div class="empty small">Aún no tienes ninguno. Toca ☆ en una ruta, línea o parada para tenerla aquí a mano.</div></div>`) +
     taxiCard('Taxi') +
     `<div class="card"><h2>Enlaces oficiales</h2><div class="list">
       ${[['Consorcio de Transportes del Área de Sevilla', 'https://www.ctas.es', 'Atención al usuario: 955 038 665'], ['Horarios oficiales del Consorcio', OFICIAL + 'horarios_lineas.php', 'siu.ctas.ctan.es'], ['TUSSAM · autobús urbano y tranvía', 'https://www.tussam.es', 'Teléfono: 955 479 000'], ['Metro de Sevilla', 'https://www.metro-sevilla.es', 'Teléfono: 954 032 100'], ['Renfe Cercanías Sevilla', 'https://www.renfe.com/es/es/cercanias/cercanias-sevilla', 'Información: 912 320 320']].map(([t, u, sub]) => `<a class="li" href="${u}" target="_blank" rel="noopener"><span class="ac-ico">🔗</span><span class="grow"><span class="title">${t}</span><span class="sub">${sub}</span></span><span class="chev">↗</span></a>`).join('')}

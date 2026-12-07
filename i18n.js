@@ -78,7 +78,7 @@
     'Parada no encontrada en los horarios actuales.': 'Stop not found in the current timetables.',
     // Más
     'Rutas favoritas': 'Favourite routes', '★ Rutas favoritas': '★ Favourite routes', '★ Líneas favoritas': '★ Favourite lines', '★ Paradas favoritas': '★ Favourite stops',
-    'Aún no tienes ninguno. Toca ☆ para guardar.': "You don't have any yet. Tap ☆ to save.", 'Enlaces oficiales': 'Official links', 'Instalar en el móvil': 'Install on your phone',
+    'Aún no tienes ninguno. Toca ☆ para guardar.': "You don't have any yet. Tap ☆ to save.", '★ Favoritos': '★ Favourites', 'Aún no tienes ninguno. Toca ☆ en una ruta, línea o parada para tenerla aquí a mano.': "You don't have any yet. Tap ☆ on a route, line or stop to keep it handy here.", 'Enlaces oficiales': 'Official links', 'Instalar en el móvil': 'Install on your phone',
     'Se abre como una app y funciona sin conexión con lo último que consultaste.': 'It opens like an app and works offline with the last things you checked.',
     'En el navegador: menú ⋮ o Compartir → «Añadir a pantalla de inicio».': 'In your browser: menu ⋮ or Share → "Add to Home Screen".',
     'App no oficial': 'Unofficial app', 'enlaces oficiales y taxi': 'official links and taxi', 'Instalar': 'Install',
@@ -191,8 +191,8 @@
     doEl(root); root.querySelectorAll && root.querySelectorAll('[placeholder],[title],[aria-label]').forEach(e => skip(e) || doEl(e));
     const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) if (!skip(n.parentElement)) doText(n);
   }
-  let titleSet = false;
-  function fixTitle() { const o = tr(document.title); if (o !== document.title) { titleSet = true; document.title = o; } }
+  let lastTitle = '';
+  function fixTitle() { let v = document.title; if (v === lastTitle) return; let o = tr(v); const m = / · Ruta Verde$/.exec(v); if (o === v && m) o = tr(v.slice(0, m.index)) + ' · Ruta Verde'; lastTitle = o; if (o !== v) document.title = o; }
   const mo = new MutationObserver(ms => {
     for (const m of ms) {
       if (m.type === 'characterData') { if (!skip(m.target.parentElement)) doText(m.target); }
@@ -201,7 +201,7 @@
     }
   });
   const start = () => { walk(document.body); fixTitle(); mo.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTRS });
-    const t = document.querySelector('title'); if (t) new MutationObserver(() => { if (titleSet) { titleSet = false; return; } fixTitle(); }).observe(t, { childList: true, characterData: true, subtree: true }); };
+    const t = document.querySelector('title'); if (t) new MutationObserver(fixTitle).observe(t, { childList: true, characterData: true, subtree: true }); };
   if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
   const p = window.prompt; window.prompt = (m, d) => p.call(window, tr(m), d);
 })();
