@@ -101,8 +101,11 @@ const MODE = {
 };
 const BIT = { bus: 1, urb: 2, tram: 4, metro: 8, rail: 16, train: 32, coach: 64 };
 const NOUN = { bus: 'autobús', urb: 'autobús', tram: 'tranvía', metro: 'metro', rail: 'tren', train: 'tren', coach: 'autobús' };
-const TAXIS = [['Radio Taxi Sevilla', '954580000', '954 580 000'], ['Tele Taxi Sevilla', '954622222', '954 622 222'], ['Radio Taxi Giralda', '954675555', '954 675 555'], ['Taxi adaptado (movilidad reducida)', '954476060', '954 476 060']];
-const taxiCard = (title = 'Pide un taxi') => `<div class="card"><h2>🚕 ${title}</h2><div class="list">${TAXIS.map(([n, t, f]) => `<a class="li" href="tel:+34${t}"><span class="ac-ico">📞</span><span class="grow"><span class="title">${n}</span><span class="sub">${f}</span></span><span class="chev">›</span></a>`).join('')}</div><div class="tiny muted" style="margin-top:6px">Teléfonos de la web de turismo de Sevilla. En los pueblos suele haber parada de taxi junto al ayuntamiento.</div></div>`;
+const TAXIS = [['Radio Taxi Aljarafe', '954171111', '954 171 111', 'Gelves, Mairena, Tomares, Bormujos, San Juan, Camas y el resto del Aljarafe'], ['Radio Taxi Sevilla', '954580000', '954 580 000'], ['Tele Taxi Sevilla', '954622222', '954 622 222'], ['Radio Taxi Giralda', '954675555', '954 675 555'], ['Taxi adaptado (movilidad reducida)', '954476060', '954 476 060']];
+// En el Aljarafe (al oeste del río) sale primero su radio taxi
+const isAljarafe = (la, lo) => la != null && la > 37.25 && la < 37.55 && lo < -6.01 && lo > -6.45;
+const taxiCard = (title = 'Pide un taxi', la, lo, sub = '') => { const list = isAljarafe(la, lo) ? TAXIS : [...TAXIS.slice(1, 4), TAXIS[0], ...TAXIS.slice(4)];
+  return `<div class="card taxic"><h2>🚕 ${title}</h2>${sub ? `<div class="small muted" style="margin:-4px 0 6px">${sub}</div>` : ''}<div class="list">${list.map(([n, t, f, z]) => `<a class="li" href="tel:+34${t}"><span class="ac-ico">📞</span><span class="grow"><span class="title">${n}</span><span class="sub">${f}${z ? ' · ' + z : ''}</span></span><span class="chev">›</span></a>`).join('')}</div><div class="tiny muted" style="margin-top:6px">En los pueblos suele haber también parada de taxi junto al ayuntamiento.</div></div>`; };
 const modesOf = mask => Object.keys(BIT).filter(m => mask & BIT[m]);
 const lum = h => { const v = parseInt(h, 16), c = [v >> 16, (v >> 8) & 255, v & 255].map(x => { x /= 255; return x <= .03928 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }); return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]; };
 // colores casi blancos (algunos trenes de Renfe) no se distinguen: se usa el color del modo
@@ -641,9 +644,9 @@ async function runPlan(O, D, V, stay, fecha, from, mode, ahora, out, rid, acc = 
   };
   renderAll();
   if (opts.length) { const firstFut = opts.findIndex(j => j.grp === 'tom' || !(isTodayF && j.dep < nowMin())); const k = firstFut < 0 ? 0 : firstFut; toggleOpt($$('.opt[data-i]', list)[k], opts[k], A, B, rid); }
-  const late = mode === 'salir' && (!opts.length || opts.filter(j => j.dep >= from)[0]?.dep - from > 75);
+  const late = mode === 'salir' && (!opts.length || opts.filter(j => j.dep >= from)[0]?.dep - from > 40);
   if (late || !opts.length) {
-    if (!areaOf(A.lat, A.lon)) $('#extra', out).insertAdjacentHTML('beforeend', taxiCard(opts.length ? '¿Tienes prisa? Pide un taxi' : 'Sin transporte público: pide un taxi'));
+    if (!areaOf(A.lat, A.lon)) $('#extra', out).insertAdjacentHTML('beforeend', taxiCard('¿No hay autobuses o tienes que esperar demasiado?', A.lat, A.lon, opts.length ? `El próximo sale dentro de más de 40 min. Si no puedes esperar, pide un taxi:` : 'No encuentro transporte público para este viaje. Pide un taxi:'));
     if (!opts.length && mode !== 'llegar') {
       const nd = parseIso(fecha); nd.setDate(nd.getDate() + 1); const next = isoDate(nd);
       loadDay(next).then(d2 => { const o2 = searchTrips(d2.D, A, B, Vv, stay, 4 * 60, 'salir', 1); const t = $('#tmw', out); if (!t) return;
@@ -658,7 +661,7 @@ async function runPlan(O, D, V, stay, fecha, from, mode, ahora, out, rid, acc = 
   const sh = btn('Compartir', () => share(title));
   if (opts.length) { if (mode !== 'sin') { $('#acts0', out).append(earlier); $('#acts', out).append(later); } $('#acts', out).append(pdf, sh); }
   if (opts.length && $('.fare', out)) $('#acts', out).insertAdjacentHTML('afterend', '<div class="tiny muted" style="margin-top:6px">💶 Precio aproximado: suma de cada tramo con las tarifas oficiales del Consorcio por saltos de zona. Con la tarjeta, los transbordos pueden salir más baratos.</div>');
-  if (mode === 'sin' && !opts.some(j => j.grp === 'fut') && isTodayF) $('#extra', out).insertAdjacentHTML('beforeend', taxiCard('Hoy ya no hay transporte público: pide un taxi'));
+  if (mode === 'sin' && !opts.some(j => j.grp === 'fut') && isTodayF) $('#extra', out).insertAdjacentHTML('beforeend', taxiCard('¿No hay autobuses o tienes que esperar demasiado?', A.lat, A.lon, 'Hoy ya no queda transporte público para este viaje. Pide un taxi:'));
   // Otras provincias: aviso de que la zona está en preparación, con enlaces oficiales
   const aA = areaOf(A.lat, A.lon), aB = areaOf(B.lat, B.lon);
   if (aB) $('#extra', out).insertAdjacentHTML('afterbegin', areaCard(aB, 'Destino'));

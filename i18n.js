@@ -117,7 +117,10 @@
     'Saltar al contenido': 'Skip to content', 'Inicio (recargar)': 'Home (reload)', 'Ver estaciones de Sevici': 'Show Sevici stations', 'Fuera de servicio': 'Out of service',
     'Datos en tiempo real de CityBikes': 'Real-time data from CityBikes', 'No se pudieron cargar las estaciones de Sevici': 'Could not load the Sevici stations',
     '⏱️ El tiempo real de TUSSAM (lo que marcan los paneles de las paradas) solo está en su app oficial, AppTUSSAM: no lo publican en abierto.': "⏱️ TUSSAM's real-time times (what the stop displays show) are only in their official app, AppTUSSAM: they don't publish them openly.",
-    'Secciones': 'Sections', '💶 Precio aproximado: suma de cada tramo con las tarifas oficiales del Consorcio por saltos de zona. Con la tarjeta, los transbordos pueden salir más baratos.': '💶 Approximate price: sum of each leg using the official Consorcio fares by zone hops. With the card, transfers may be cheaper.',
+    'Secciones': 'Sections', '¿No hay autobuses o tienes que esperar demasiado?': 'No buses, or too long a wait?',
+    'El próximo sale dentro de más de 40 min. Si no puedes esperar, pide un taxi:': "The next one leaves in more than 40 min. If you can't wait, call a taxi:",
+    'No encuentro transporte público para este viaje. Pide un taxi:': "I can't find public transport for this trip. Call a taxi:", 'Hoy ya no queda transporte público para este viaje. Pide un taxi:': 'No more public transport today for this trip. Call a taxi:',
+    'En los pueblos suele haber también parada de taxi junto al ayuntamiento.': 'In towns there is usually also a taxi rank next to the town hall.', '💶 Precio aproximado: suma de cada tramo con las tarifas oficiales del Consorcio por saltos de zona. Con la tarjeta, los transbordos pueden salir más baratos.': '💶 Approximate price: sum of each leg using the official Consorcio fares by zone hops. With the card, transfers may be cheaper.',
     'Sevilla (centro)': 'Sevilla (centre)', 'ahora': 'now', 'dirección': 'direction', 'hacia': 'towards', 'ruta combinada': 'combined route',
     '⬇︎ Horario PDF': '⬇︎ Timetable PDF', '⬇︎ PDF resumido': '⬇︎ Summary PDF', '🚶 Cómo llegar': '🚶 Directions', 'Sin parar (solo paso)': 'No stop (just pass through)'
   };
