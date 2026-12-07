@@ -657,6 +657,7 @@ async function runPlan(O, D, V, stay, fecha, from, mode, ahora, out, rid, acc = 
   const pdf = btn('⬇︎ PDF', () => pdfRuta(title, dateLabel(fecha), opts).catch(e => toast(e.message)));
   const sh = btn('Compartir', () => share(title));
   if (opts.length) { if (mode !== 'sin') { $('#acts0', out).append(earlier); $('#acts', out).append(later); } $('#acts', out).append(pdf, sh); }
+  if (opts.length && $('.fare', out)) $('#acts', out).insertAdjacentHTML('afterend', '<div class="tiny muted" style="margin-top:6px">💶 Precio aproximado: suma de cada tramo con las tarifas oficiales del Consorcio por saltos de zona. Con la tarjeta, los transbordos pueden salir más baratos.</div>');
   if (mode === 'sin' && !opts.some(j => j.grp === 'fut') && isTodayF) $('#extra', out).insertAdjacentHTML('beforeend', taxiCard('Hoy ya no hay transporte público: pide un taxi'));
   // Otras provincias: aviso de que la zona está en preparación, con enlaces oficiales
   const aA = areaOf(A.lat, A.lon), aB = areaOf(B.lat, B.lon);
