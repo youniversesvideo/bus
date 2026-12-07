@@ -111,6 +111,9 @@
     'Paradas cerca de… (pueblo, calle o sitio)': 'Stops near… (town, street or place)', 'Buscar un sitio para ver sus paradas cercanas': 'Search a place to see its nearest stops', 'Ver paradas cercanas': 'See nearest stops',
     'Buscando paradas cercanas…': 'Looking for nearby stops…', 'No encuentro ese sitio. Prueba a escribirlo de otra forma o elígelo de la lista.': "I can't find that place. Try writing it differently or pick it from the list.",
     'No encuentro ese sitio. Prueba a escribirlo de otra forma.': "I can't find that place. Try writing it differently.", 'Próximas salidas ›': 'Next departures ›', 'Cerrar': 'Close',
+    'Plegar todo': 'Collapse all', '1 línea encontrada': '1 line found', 'Desplegar todo': 'Expand all', 'Elegir línea': 'Choose a line', 'Todas las paradas': 'All stops', 'Todas las paradas — elige una línea': 'All stops — choose a line',
+    'Buscar línea, pueblo o calle': 'Search line, town or street', 'Elige el recorrido:': 'Choose the route:', 'Esta línea tiene varios recorridos u horarios. Elige uno:': 'This line has several routes or timetables. Choose one:',
+    '★ Tus líneas': '★ Your lines', 'TUSSAM (bus urbano)': 'TUSSAM (city bus)', 'Tren a otras provincias': 'Train to other provinces', 'Autobús a otras provincias': 'Bus to other provinces', 'Ninguna línea coincide.': 'No line matches.',
     'Sevilla (centro)': 'Sevilla (centre)', 'ahora': 'now', 'dirección': 'direction', 'hacia': 'towards', 'ruta combinada': 'combined route',
     '⬇︎ Horario PDF': '⬇︎ Timetable PDF', '⬇︎ PDF resumido': '⬇︎ Summary PDF', '🚶 Cómo llegar': '🚶 Directions', 'Sin parar (solo paso)': 'No stop (just pass through)'
   };
@@ -166,6 +169,8 @@
     [/^(Última posible|Próxima): (.+)$/g, (_, a, b) => (a === 'Próxima' ? 'Next' : 'Latest possible') + ': ' + b], [/ y (\d+(?: h)?(?: \d+)?(?: min)?) andando$/g, ' and $1 walking'],
     [/^Directo en bici: /g, 'Straight there by bike: '], [/^Directo andando: /g, 'Straight there on foot: '], [/ · ruta en Google Maps$/g, ' · route in Google Maps'],
     [/^Paradas más cercanas a (.+)$/g, 'Stops nearest to $1'], [/~(\d+) min andando/g, '~$1 min walk'], [/^🗺️ Ver en el mapa las paradas cerca de «(.+)» ›$/g, '🗺️ See stops near "$1" on the map ›'],
+    [/^(\d+) líneas encontradas$/g, '$1 lines found'], [/^(\d+) líneas en (\d+) grupos$/g, '$1 lines in $2 groups'], [/^(\d+) variantes( ›)?$/g, '$1 variants$2'], [/^(\d+) recorridos$/g, '$1 routes'],
+    [/^Línea (\S+)$/g, 'Line $1'], [/^Sábados,? domingos y festivos$/gi, 'Saturdays, Sundays and public holidays'], [/^Sentido ([AB])$/g, 'Direction $1'],
     // Fechas y días
     [/\b(dom|lun|mar|mié|jue|vie|sáb) (\d+\/\d+)/g, (_, d, n) => WD[d] + ' ' + n],
     [/\((lunes|martes|miércoles|jueves|viernes|sábado|domingo|festivo)\)/g, (_, d) => '(' + WDL[d] + ')'],

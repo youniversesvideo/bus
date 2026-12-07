@@ -350,7 +350,7 @@ async function route() {
     if (id === renderId) main.innerHTML = `<div class="card"><div class="note">No se pudo cargar: ${esc(e.message)}</div><button class="btn" onclick="route()">Reintentar</button></div>`;
   }
 }
-window.addEventListener('hashchange', route);
+window.addEventListener('hashchange', () => { closeSheet(); route(); });
 
 /* ================== Vista: Ruta (planificador multimodal) ================== */
 async function viewRuta(q, rid) {
@@ -748,26 +748,81 @@ async function viewDirectos(q, rid) {
 }
 
 /* ================== Vista: Líneas (todas) ================== */
+/* ---------- Líneas agrupadas por número (variantes juntas) y panel inferior ---------- */
+const SECTIONS = [['metro', 'Metro'], ['rail', 'Cercanías'], ['tram', 'Tranvía'], ['urb', 'TUSSAM (bus urbano)'], ['bus', 'Consorcio (metropolitano)'], ['train', 'Tren a otras provincias'], ['coach', 'Autobús a otras provincias']];
+function varNote(t) {
+  const m = /\(([^)]+)\)\s*$/.exec(t || ''); if (!m) return '';
+  return m[1].replace(/\bSab\b\.?/gi, 'sábados').replace(/\bDom\b\.?/gi, 'domingos').replace(/\bFest\b\.?/gi, 'festivos').replace(/\bLab\b\.?/gi, 'laborables').replace(/sábados domingos/i, 'sábados, domingos').replace(/\bSent\b\.?/gi, 'Sentido').replace(/^./, c => c.toUpperCase());
+}
+const routeHref = r => r.f === 'ctas' ? '#/linea/' + encodeURIComponent(r.id) : '#/l/' + encodeURIComponent(r.k);
+const routeVal = r => r.f === 'ctas' ? 'c:' + r.id : 'g:' + r.k;
+const secIcon = k => ICON[k] || (k === 'train' ? ICON.rail : ICON.bus);
+const isLong = r => r.m === 'train' || r.m === 'coach';
+// Agrupa rutas por sección y número de línea
+function groupRoutes(rs) {
+  const by = new Map();
+  for (const r of rs) { const k = r.m === 'coach' ? 'coach|' + (r.k || r.id) : r.m + '|' + r.n; if (!by.has(k)) by.set(k, { m: r.m, n: r.n, rs: [] }); by.get(k).rs.push(r); }
+  for (const g of by.values()) {
+    const seen = new Set(); g.rs = g.rs.filter(r => { const k = (r.t || '') + '|' + r.f; if (seen.has(k)) return false; seen.add(k); return true; });
+    g.rs.sort((a, b) => (varNote(a.t) ? 1 : 0) - (varNote(b.t) ? 1 : 0) || (a.t || '').localeCompare(b.t || '', 'es'));
+    const base = g.rs[0];
+    g.title = isLong(base) ? (g.rs.length > 1 ? `${g.rs.length} recorridos` : base.t) : (base.t || '').replace(/\s*\([^)]*\)\s*$/, '');
+    g.note = g.rs.length > 1 ? (isLong(base) ? '' : `${g.rs.length} variantes`) : varNote(base.t);
+    g.s = norm(g.n + ' ' + g.rs.map(r => r.t).join(' ') + ' ' + MODE[g.m].label + ' ' + base.f);
+  }
+  return [...by.values()].sort((a, b) => a.n.localeCompare(b.n, 'es', { numeric: true }));
+}
+let LGROUPS = null;
+function allLineGroups() {
+  if (LGROUPS) return LGROUPS;
+  const rs = (NET?.routes || []).slice(), have = new Set(rs.filter(r => r.f === 'ctas').map(r => String(r.id)));
+  // líneas del Consorcio que la API conoce pero no traen horario en el GTFS
+  (S.lineas || []).forEach(l => { if (!have.has(String(l.idLinea))) rs.push({ f: 'ctas', id: l.idLinea, m: 'bus', n: lineLabel(l), t: lineTitle(l), c: l.color }); });
+  const by = new Map(SECTIONS.map(([k]) => [k, []]));
+  for (const g of groupRoutes(rs)) (by.get(g.m) || by.get('bus')).push(g);
+  return LGROUPS = by;
+}
+function variantsHtml(g) {
+  return `<div class="list">${g.rs.map(r => `<a class="li" href="${routeHref(r)}">${rBadge(r)}<span class="grow"><span class="title">${esc(isLong(r) ? r.t || r.n : (r.t || r.n).replace(/\s*\([^)]*\)\s*$/, ''))}</span>${varNote(r.t) ? `<span class="sub">${esc(varNote(r.t))}</span>` : ''}</span><span class="chev">›</span></a>`).join('')}</div>`;
+}
+function openSheet(title, html) {
+  closeSheet();
+  const bg = document.createElement('div'); bg.className = 'sheetbg';
+  bg.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="sheethd"><b class="grow">${esc(title)}</b><button class="btn sm sheetx" type="button" aria-label="Cerrar">✕</button></div><div class="sheetbd">${html}</div></div>`;
+  bg.onclick = e => { if (e.target === bg) closeSheet(); };
+  bg.querySelector('.sheetx').onclick = closeSheet;
+  document.body.appendChild(bg); document.body.classList.add('noscroll');
+  return bg;
+}
+function closeSheet() { document.querySelector('.sheetbg')?.remove(); document.body.classList.remove('noscroll'); }
+function openVariants(g) { openSheet(`Línea ${g.n}`, `<div class="small muted" style="margin-bottom:6px">${isLong(g.rs[0]) ? 'Elige el recorrido:' : 'Esta línea tiene varios recorridos u horarios. Elige uno:'}</div>` + variantsHtml(g)); }
+const tile = (g, i) => { const r = g.rs[0], one = g.rs.length === 1;
+  return `<${one ? `a href="${routeHref(r)}"` : `button type="button" data-g="${i}"`} class="ltile">${rBadge(r)}<span class="lt">${esc(g.title)}</span>${g.note ? `<span class="ls">${esc(g.note)}${one ? '' : ' ›'}</span>` : ''}</${one ? 'a' : 'button'}>`; };
+
 async function viewLineas(q, rid) {
   setHeader('Líneas', false);
   main.innerHTML = spinner();
   await loadNet().catch(() => null); if (rid !== renderId) return;
-  const op = q.op || 'todas';
-  const ops = [['todas', 'Todas'], ['ctas', 'Consorcio'], ['tussam', 'TUSSAM'], ['metro', 'Metro'], ['renfe', 'Cercanías'], ['renfeld', 'Tren'], ['alsa', 'Interurbano']];
-  const items = [];
-  S.lineas.forEach(l => items.push({ op: 'ctas', href: `#/linea/${l.idLinea}`, badge: badge(l), title: lineTitle(l), sub: String(l.operadores || '').replace(/,\s*$/, ''), s: l._s, sort: lineLabel(l) }));
-  (NET?.routes || []).forEach(r => { if (r.f === 'ctas') return; items.push({ op: r.f, href: `#/l/${encodeURIComponent(r.k)}`, badge: rBadge(r), title: r.t, sub: MODE[r.m].label, s: norm(r.n + ' ' + r.t + ' ' + MODE[r.m].label + ' ' + r.f), sort: r.n }); });
-  main.innerHTML = `<div class="card"><input type="search" id="s" placeholder="Número, pueblo, calle u operador" value="${esc(q.q || '')}" aria-label="Buscar línea"><div class="hscroll" style="margin-top:10px">${ops.map(([k, t]) => `<button class="chipbtn ${k === op ? 'on' : ''}" data-op="${k}">${t}</button>`).join('')}</div><div class="small muted" style="margin-top:8px" id="cnt"></div></div><div class="card"><div class="list" id="l"></div></div>`;
-  let cur = op;
+  LGROUPS = null; const G = allLineGroups(), flat = [];
+  const openSet = new Set(store.get('lnOpen', []));
+  const opSec = { metro: 'metro', renfe: 'rail', renfeld: 'train', alsa: 'coach', ctas: 'bus', tussam: 'urb' }[q.op]; if (opSec) openSet.add(opSec);
+  const f = favs().lineas;
+  main.innerHTML = `<div class="card"><input type="search" id="s" placeholder="Número, pueblo, calle u operador" value="${esc(q.q || '')}" aria-label="Buscar línea"><div class="row" style="justify-content:space-between;margin-top:8px"><span class="small muted" id="cnt"></span><button class="btn sm" id="tog" type="button"></button></div></div>
+    ${f.length ? `<div class="card"><h2>★ Tus líneas</h2><div class="list">${f.map(lineItem).join('')}</div></div>` : ''}
+    <div id="l"></div>`;
   const draw = () => {
-    const ws = norm($('#s').value).split(' ').filter(Boolean);
-    const ls = items.filter(x => (cur === 'todas' || x.op === cur) && ws.every(w => x.s.includes(w)));
-    $('#cnt').textContent = `${ls.length} líneas`;
-    $('#l').innerHTML = ls.slice(0, 300).map(x => `<a class="li" href="${x.href}">${x.badge}<span class="grow"><span class="title">${esc(x.title)}</span><span class="sub">${esc(x.sub)}</span></span><span class="chev">›</span></a>`).join('') || '<div class="empty">Ninguna línea coincide.</div>';
-    history.replaceState(null, '', '#/lineas?' + qs({ q: $('#s').value, op: cur === 'todas' ? '' : cur }));
+    const ws = norm($('#s').value).split(' ').filter(Boolean); flat.length = 0;
+    const secs = SECTIONS.map(([k, t]) => { const gs = G.get(k).filter(g => ws.every(w => g.s.includes(w))); return { k, t, gs }; }).filter(x => x.gs.length);
+    const total = secs.reduce((a, x) => a + x.gs.length, 0);
+    $('#cnt').textContent = ws.length ? (total === 1 ? '1 línea encontrada' : `${total} líneas encontradas`) : `${total} líneas en ${secs.length} grupos`;
+    $('#tog').hidden = !!ws.length; $('#tog').textContent = openSet.size >= secs.length ? 'Plegar todo' : 'Desplegar todo';
+    $('#l').innerHTML = secs.map(x => `<details class="card sec" data-k="${x.k}"${ws.length || openSet.has(x.k) ? ' open' : ''}><summary><span class="secdot" style="background:${MODE[x.k].color}">${secIcon(x.k)}</span><span class="grow"><b>${esc(x.t)}</b><span class="small muted"> · ${x.gs.length}</span></span><span class="secarrow" aria-hidden="true">▾</span></summary><div class="tiles">${x.gs.map(g => tile(g, flat.push(g) - 1)).join('')}</div></details>`).join('') || '<div class="card empty">Ninguna línea coincide.</div>';
+    $$('details.sec', $('#l')).forEach(d => d.ontoggle = () => { if (ws.length) return; d.open ? openSet.add(d.dataset.k) : openSet.delete(d.dataset.k); store.set('lnOpen', [...openSet]); $('#tog').textContent = openSet.size >= secs.length ? 'Plegar todo' : 'Desplegar todo'; });
+    $$('[data-g]', $('#l')).forEach(b => b.onclick = () => openVariants(flat[+b.dataset.g]));
+    history.replaceState(null, '', '#/lineas' + ($('#s').value ? '?' + qs({ q: $('#s').value }) : ''));
   };
+  $('#tog').onclick = () => { const all = SECTIONS.map(([k]) => k); if (openSet.size >= $$('details.sec').length) openSet.clear(); else all.forEach(k => openSet.add(k)); store.set('lnOpen', [...openSet]); draw(); };
   $('#s').oninput = draw;
-  $$('[data-op]').forEach(b => b.onclick = () => { cur = b.dataset.op; $$('[data-op]').forEach(x => x.classList.toggle('on', x === b)); draw(); });
   draw();
 }
 
@@ -1017,12 +1072,11 @@ async function viewMapa(q, rid) {
   setHeader('Mapa', false);
   main.innerHTML = spinner('Cargando mapa…');
   await loadNet(); if (rid !== renderId) return;
-  const groups = [['metro', 'Metro'], ['rail', 'Cercanías'], ['tram', 'Tranvía'], ['urb', 'TUSSAM (urbano)'], ['bus', 'Consorcio (metropolitano)'], ['train', 'Tren a otras provincias'], ['coach', 'Autobús a otras provincias']];
-  const optLabel = r => r.m === 'train' || r.m === 'coach' ? (r.t ? `${r.t} (${r.n})` : r.n) : r.t ? `${r.n} · ${r.t}` : r.n;
-  const opt = r => `<option value="${r.f === 'ctas' ? 'c:' + esc(r.id) : 'g:' + esc(r.k)}">${esc(optLabel(r))}</option>`;
-  const byMode = m => { const seen = new Set(); return NET.routes.filter(r => r.m === m).sort((a, b) => m === 'train' || m === 'coach' ? optLabel(a).localeCompare(optLabel(b), 'es') : a.n.localeCompare(b.n, 'es', { numeric: true })).filter(r => { const k = optLabel(r); if (seen.has(k)) return false; seen.add(k); return true; }); };
+  LGROUPS = null; const G = allLineGroups();
+  const optLabel = r => isLong(r) ? (r.t ? `${r.t} (${r.n})` : r.n) : r.t ? `${r.n} · ${r.t}` : r.n;
+  const valLabel = v => { const r = NET.routes.find(x => routeVal(x) === v); return r ? optLabel(r) : 'Todas las paradas — elige una línea'; };
   main.classList.add('full');
-  main.innerHTML = `<div class="mapbar"><select id="ln" aria-label="Elegir línea"><option value="">Todas las paradas — elige una línea…</option>${groups.map(([m, t]) => `<optgroup label="${t}">${byMode(m).map(opt).join('')}</optgroup>`).join('')}</select></div>
+  main.innerHTML = `<div class="mapbar"><input type="hidden" id="ln" value=""><button type="button" class="lnbtn" id="lnbtn" aria-haspopup="dialog"><span class="grow" id="lnlbl">Todas las paradas — elige una línea</span><span aria-hidden="true">▾</span></button></div>
     <div class="map fullmap" id="map"></div><div id="lninfo"></div>`;
   $('.mapbar').insertAdjacentHTML('beforeend', `<form class="field mapsearch" id="msf" autocomplete="off"><input type="search" id="msq" placeholder="Paradas cerca de… (pueblo, calle o sitio)" aria-label="Buscar un sitio para ver sus paradas cercanas" value="${esc(q.cl || q.s || '')}"><button class="btn icon" type="submit" aria-label="Ver paradas cercanas">📍</button></form>`);
   const L = await getLeaflet(); if (rid !== renderId) return;
@@ -1069,7 +1123,20 @@ async function viewMapa(q, rid) {
       $('#lninfo').innerHTML = `<div class="maphint"><div class="row" style="gap:10px">${rBadge(r)}<span class="grow small" style="flex:3">${esc(r.t || '')}<br><span class="muted">${nstops} paradas · toca una para ver sus horarios</span></span><a class="btn sm" href="${href}" style="flex:none">Horario ›</a></div></div>`;
     } catch (e) { $('#lninfo').innerHTML = `<div class="maphint note">${esc(e.message)}</div>`; }
   };
-  $('#ln').onchange = e => { nearLayer.clearLayers(); showLine(e.target.value); };
+  const pickLine = v => { $('#ln').value = v; $('#lnlbl').textContent = valLabel(v); closeSheet(); nearLayer.clearLayers(); showLine(v); };
+  $('#lnbtn').onclick = () => {
+    const openSet = new Set(store.get('mapOpen', []));
+    const bg = openSheet('Elegir línea', `<input type="search" id="lns" placeholder="Buscar línea, pueblo o calle" aria-label="Buscar línea"><button type="button" class="li" data-v="" style="width:100%;margin-top:6px"><span class="grow"><span class="title">Todas las paradas</span></span></button><div id="lnsecs"></div>`);
+    const draw = () => {
+      const ws = norm($('#lns', bg).value).split(' ').filter(Boolean);
+      $('#lnsecs', bg).innerHTML = SECTIONS.map(([k, t]) => { const gs = G.get(k).filter(g => ws.every(w => g.s.includes(w)) && g.rs.some(r => r.f !== 'ctas' || NET.routes.includes(r))); if (!gs.length) return '';
+        const rows = gs.flatMap(g => g.rs.filter(r => NET.routes.includes(r)).map(r => `<button type="button" class="li" data-v="${esc(routeVal(r))}">${rBadge(r)}<span class="grow"><span class="title">${esc(isLong(r) ? r.t || r.n : (r.t || r.n).replace(/\s*\([^)]*\)\s*$/, ''))}</span>${varNote(r.t) ? `<span class="sub">${esc(varNote(r.t))}</span>` : ''}</span></button>`));
+        return `<details class="sec" data-k="${k}"${ws.length || openSet.has(k) ? ' open' : ''}><summary><span class="secdot" style="background:${MODE[k].color}">${secIcon(k)}</span><span class="grow"><b>${esc(t)}</b><span class="small muted"> · ${rows.length}</span></span><span class="secarrow" aria-hidden="true">▾</span></summary><div class="list">${rows.join('')}</div></details>`; }).join('') || '<div class="empty">Ninguna línea coincide.</div>';
+      $$('details.sec', bg).forEach(d => d.ontoggle = () => { if (ws.length) return; d.open ? openSet.add(d.dataset.k) : openSet.delete(d.dataset.k); store.set('mapOpen', [...openSet]); });
+    };
+    bg.addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) pickLine(b.dataset.v); });
+    $('#lns', bg).oninput = draw; draw();
+  };
   // Paradas más cercanas a un sitio
   const nearLayer = L.layerGroup().addTo(map);
   let picked = null;
@@ -1078,7 +1145,7 @@ async function viewMapa(q, rid) {
     let E = null; try { E = await resolveEndpoint(code, label); } catch { }
     if (!E || E.lat == null) { $('#lninfo').innerHTML = '<div class="maphint note">No encuentro ese sitio. Prueba a escribirlo de otra forma o elígelo de la lista.</div>'; return; }
     const la = E.lat, lo = E.lon, name = (label || E.label || '').replace(' (centro)', '');
-    current = ''; $('#ln').value = ''; lineLayer.clearLayers(); nearLayer.clearLayers();
+    current = ''; $('#ln').value = ''; $('#lnlbl').textContent = valLabel(''); lineLayer.clearLayers(); nearLayer.clearLayers();
     history.replaceState(null, '', '#/mapa?' + qs({ c: code, cl: name }));
     const seenG = new Set(), list = [];
     for (const [i, d] of nearestStops(la, lo, 80)) { if (seenG.has(NET.grp[i])) continue; seenG.add(NET.grp[i]); if (list.length >= 10 || (d > 2500 && list.length >= 3)) break; list.push([i, d]); }
@@ -1097,7 +1164,7 @@ async function viewMapa(q, rid) {
     if (picked && picked.label === v) return showNear(picked.code, picked.label);
     const it = searchLocal(v)[0] || (await searchAddress(v))[0]; if (it) { picked = it; showNear(it.code, it.label); } else $('#lninfo').innerHTML = '<div class="maphint note">No encuentro ese sitio. Prueba a escribirlo de otra forma.</div>'; };
   const loc = L.control({ position: 'topright' }); loc.onAdd = () => { const d = L.DomUtil.create('button', 'maploc'); d.textContent = '📍'; d.title = 'Mi ubicación'; d.onclick = async ev => { ev.stopPropagation(); try { const c = await locate(); map.setView([c.latitude, c.longitude], 16); L.circleMarker([c.latitude, c.longitude], { radius: 8, color: '#fff', weight: 3, fillColor: '#1a73e8', fillOpacity: 1 }).addTo(map); } catch (er) { toast(er.message); } }; return d; }; loc.addTo(map);
-  if (q.l) { $('#ln').value = q.l; showLine(q.l); } else drawStops();
+  if (q.l) { $('#ln').value = q.l; $('#lnlbl').textContent = valLabel(q.l); showLine(q.l); } else drawStops();
   if (!q.l && q.c) showNear(q.c, q.cl || '');
   else if (!q.l && q.s) $('#msf').requestSubmit();
 }
@@ -1122,14 +1189,15 @@ async function viewParada(key, q, rid) {
   $('#star').appendChild(starBtn('paradas', key));
   try {
     const day = await loadDay(isoToday()); if (rid !== renderId) return;
-    const now = nowMin(), until = now + 180, rows = [], routes = new Set();
+    const now = nowMin(), until = now + 180, rows = [], routes = new Set(); let stopGroups = [];
     for (const s of sibs) { const at = day.D.at[s]; for (let k = 0; k < at.length; k += 2) { const P = day.D.pats[at[k]], pos = at[k + 1]; routes.add(P.r); if (pos === P.len - 1) continue; for (let t = 0; t < P.T; t++) { const tm = P.times[t * P.len + pos]; if (tm >= now - 15 && tm <= until) rows.push({ tm, r: P.r, h: P.h, s }); } } }
     rows.sort((a, b) => a.tm - b.tm);
     { const lastPast = new Map(); rows.forEach((x, k) => { if (x.tm < now) lastPast.set(x.r + '|' + x.h, k); }); const keep = new Set(lastPast.values()); for (let k = rows.length - 1; k >= 0; k--) if (rows[k].tm < now && !keep.has(k)) rows.splice(k, 1); }
     const shown = rows.slice(0, 40);
     $('#sv').innerHTML = (shown.length ? `<div class="list">${shown.map(x => { const r = NET.routes[x.r], w = x.tm - now; const href = r.f === 'ctas' ? `#/linea/${esc(r.id)}` : `#/l/${encodeURIComponent(r.k)}`; return `<a class="trip${w < 0 ? ' past' : ''}" href="${href}"><div class="tt"><b>${fmt(x.tm)}</b><small>${w < 0 ? 'hace ' + (-w) + ' min' : w === 0 ? 'ahora' : w < 60 ? 'en ' + w + ' min' : ''}</small></div><div class="tb"><div>${rBadge(r)}</div><div class="rt">hacia <b>${esc(x.h)}</b></div>${sibs.length > 1 ? `<div class="meta">${esc(stopName(x.s))}</div>` : ''}</div></a>`; }).join('')}</div>` : '<div class="empty">No hay salidas programadas en las próximas 3 horas.</div>')
       + `<div class="tiny muted" style="margin-top:6px">Horario programado, no en tiempo real. Las salidas en gris de los últimos 15 min puede que aún no hayan pasado.</div>`
-      + (routes.size ? `<h3>Líneas que paran aquí</h3><div class="chips">${[...routes].map(ri => NET.routes[ri]).sort((a, b) => a.n.localeCompare(b.n, 'es', { numeric: true })).map(r => `<a href="${r.f === 'ctas' ? '#/linea/' + esc(r.id) : '#/l/' + encodeURIComponent(r.k)}" style="text-decoration:none">${rBadge(r)}</a>`).join('')}</div>` : '');
+      + (routes.size ? `<h3>Líneas que paran aquí</h3><div class="tiles">${(stopGroups = groupRoutes([...routes].map(ri => NET.routes[ri]))).map(tile).join('')}</div>` : '');
+    $$('[data-g]', $('#sv')).forEach(b => b.onclick = () => openVariants(stopGroups[+b.dataset.g]));
   } catch (e) { $('#sv').innerHTML = `<div class="note">${esc(e.message)}</div>`; }
   try {
     const L = await getLeaflet(); if (rid !== renderId) return;

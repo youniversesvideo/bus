@@ -177,6 +177,28 @@ main.full{padding:0;max-width:none}
 .mapbar{position:sticky;top:var(--hdr);z-index:500;padding:8px 10px;background:var(--bg)}
 .mapbar select{font-weight:600}
 .mapsearch{margin-top:6px;position:relative}
+.lnbtn{display:flex;align-items:center;gap:8px;width:100%;text-align:left;font:600 15px/1.2 inherit;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+.lnbtn .grow{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sheetbg{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:3000;display:flex;align-items:flex-end;justify-content:center;animation:fadein .15s}
+.sheet{background:var(--card);color:var(--ink);width:100%;max-width:720px;max-height:82vh;border-radius:18px 18px 0 0;display:flex;flex-direction:column;box-shadow:0 -6px 30px rgba(0,0,0,.3);animation:sheetup .2s ease-out;padding-bottom:env(safe-area-inset-bottom)}
+.sheethd{display:flex;align-items:center;gap:8px;padding:14px 16px 8px;font-size:16px}
+.sheetx{flex:none!important;width:34px;height:34px;padding:0}
+.sheetbd{overflow:auto;padding:4px 16px 16px}
+.sheetbd .li{background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer}
+@keyframes sheetup{from{transform:translateY(40px);opacity:.4}to{transform:none;opacity:1}}@keyframes fadein{from{opacity:0}}
+body.noscroll{overflow:hidden}
+details.sec{padding:0;overflow:hidden}details.sec>summary{list-style:none;display:flex;align-items:center;gap:10px;padding:14px 16px;cursor:pointer;user-select:none}
+details.sec>summary::-webkit-details-marker{display:none}
+.sheetbd details.sec{border-bottom:1px solid var(--line)}.sheetbd details.sec>summary{padding:12px 2px}.sheetbd details.sec .list{padding:0 0 8px}
+.sheethd .grow,details.sec>summary .grow{flex:1;min-width:0}
+.secdot{flex:none;width:30px;height:30px;border-radius:9px;display:grid;place-items:center;color:#fff}.secdot svg{width:17px;height:17px}
+.secarrow{flex:none;font-size:15px;color:var(--muted);transition:transform .2s}details.sec[open] .secarrow{transform:rotate(180deg)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;padding:0 14px 14px}
+#sv .tiles{padding:0}
+.ltile{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:10px 11px;border-radius:12px;background:var(--soft);border:1px solid var(--line);color:var(--ink);text-decoration:none;font:inherit;text-align:left;cursor:pointer;min-height:84px}
+.ltile:hover{border-color:var(--pri)}
+.ltile .lt{font-size:13px;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ltile .ls{font-size:12px;color:var(--pri);font-weight:600;margin-top:auto}
 .nearpin{width:26px;height:26px;border-radius:50%;color:#fff;font:700 13px/26px system-ui,sans-serif;text-align:center;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}
 .nearnum{flex:none;width:24px;height:24px;border-radius:50%;color:#fff;font-weight:700;font-size:12.5px;display:grid;place-items:center}
 .nearlist{max-height:30vh;overflow:auto;padding-top:6px}
@@ -246,8 +268,8 @@ footer.foot{font-size:12px;color:var(--muted);text-align:center;padding:8px 12px
   <a href="#/paradas" data-tab="paradas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></svg>Paradas</a>
   <a href="#/mas" data-tab="mas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>Más</a>
 </nav>
-<script src="i18n.js?v=23"></script>
-<script src="router.js?v=23"></script>
-<script src="app.js?v=23"></script>
+<script src="i18n.js?v=25"></script>
+<script src="router.js?v=25"></script>
+<script src="app.js?v=25"></script>
 </body>
 </html>
