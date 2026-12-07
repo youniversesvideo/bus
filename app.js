@@ -908,7 +908,7 @@ const gmLoc = x => x.kind === 'n' || x.big || x.lat == null ? encodeURIComponent
 function addFullscreen(L, map, el) {
   const c = L.control({ position: 'topright' });
   c.onAdd = () => { const b = L.DomUtil.create('button', 'maploc fsbtn'); b.type = 'button'; b.innerHTML = '⛶'; b.title = 'Pantalla completa'; b.setAttribute('aria-label', b.title);
-    const set = on => { el.classList.toggle('mapfs', on); document.body.classList.toggle('noscroll', on); b.innerHTML = on ? '✕' : '⛶'; b.title = on ? 'Salir de pantalla completa' : 'Pantalla completa'; b.setAttribute('aria-label', b.title); setTimeout(() => map.invalidateSize(), 60); };
+    const set = on => { el.classList.toggle('mapfs', on); document.body.classList.toggle('noscroll', on); b.innerHTML = on ? '✕' : '⛶'; b.title = on ? 'Salir de pantalla completa' : 'Pantalla completa'; b.setAttribute('aria-label', b.title); setTimeout(() => map.invalidateSize(), 60); setTimeout(() => map.invalidateSize(), 350); };
     b.onclick = e => { e.stopPropagation(); set(!el.classList.contains('mapfs')); };
     const esc2 = e => { if (e.key === 'Escape' && el.classList.contains('mapfs')) set(false); }; document.addEventListener('keydown', esc2);
     window.addEventListener('hashchange', () => { if (el.classList.contains('mapfs')) set(false); });
