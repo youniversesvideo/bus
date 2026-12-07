@@ -216,6 +216,36 @@ function townIn(q) {
   for (const t of NUCN) if (nq.includes(' ' + t.nm + ' ')) return { ...t, rest: nq.replace(' ' + t.nm + ' ', ' ').replace(/\s+(de|del|en|la|el)\s*$/, ' ').trim() };
   return null;
 }
+// Sitios de interés (OpenStreetMap, se actualizan cada noche)
+const CAT_WORDS = { 'Iglesia': 'iglesia parroquia capilla ermita templo', 'Mercado': 'mercado abastos', 'Hospital': 'hospital', 'Centro de salud': 'centro de salud ambulatorio consultorio medico',
+  'Farmacia': 'farmacia', 'Ayuntamiento': 'ayuntamiento ayto', 'Colegio': 'colegio cole escuela ceip', 'Universidad': 'universidad facultad', 'Instituto': 'instituto ies',
+  'Biblioteca': 'biblioteca', 'Policía': 'policia guardia civil comisaria', 'Correos': 'correos', 'Teatro': 'teatro', 'Cine': 'cine', 'Juzgado': 'juzgado juzgados',
+  'Centro cívico': 'centro civico', 'Estación de autobuses': 'estacion autobuses', 'Polideportivo': 'polideportivo piscina pabellon', 'Estadio': 'estadio campo futbol',
+  'Parque': 'parque', 'Supermercado': 'supermercado super', 'Centro comercial': 'centro comercial', 'Museo': 'museo', 'Monumento': 'monumento', 'Hotel': 'hotel',
+  'Cementerio': 'cementerio', 'Estación': 'estacion' };
+let POIS = null;
+function loadPois() { return POIS ||= fetch(DATA + 'pois.json').then(r => r.ok ? r.json() : null).then(d => d && { cats: d.cats, p: d.p.map(([n, c, la, lo]) => ({ n, c, la: la / 1e5, lo: lo / 1e5, s: norm(n) })) }).catch(() => (POIS = null)); }
+async function searchPois(q) {
+  const P = await loadPois(); if (!P) return [];
+  const town = townIn(q); let words = (town ? town.rest : norm(q)).split(' ').filter(w => w && !['de', 'del', 'la', 'el', 'los', 'las', 'en', 'y'].includes(w));
+  if (!words.length && !town) return [];
+  // palabras que indican el tipo de sitio
+  const catHit = new Set(); P.cats.forEach((c, i) => { const ws = (CAT_WORDS[c] || norm(c)).split(' '); if (words.some(w => ws.includes(w) || ws.includes(w.replace(/s$/, '')))) catHit.add(i); });
+  const isCatWord = w => P.cats.some(c => (CAT_WORDS[c] || '').split(' ').some(x => x === w || x === w.replace(/s$/, '')));
+  const nameWords = words.filter(w => !isCatWord(w));
+  const ref = town || { la: SEVILLA[0], lo: SEVILLA[1] }, maxD = town ? 3500 : 40000;
+  const out = [];
+  for (const p of P.p) {
+    const d = dist(ref.la, ref.lo, p.la, p.lo); if (d > maxD) continue;
+    const nameOk = nameWords.every(w => p.s.includes(w)), catOk = !catHit.size || catHit.has(p.c) || words.filter(isCatWord).every(w => p.s.includes(w));
+    if (!nameOk || !catOk) continue;
+    if (!catHit.size && !nameWords.length) continue;
+    out.push({ p, d, score: (nameWords.length && p.s.startsWith(nameWords[0]) ? 0 : 1) + (catHit.has(p.c) ? 0 : .5) });
+  }
+  out.sort((a, b) => a.score - b.score || a.d - b.d);
+  return out.slice(0, 6).map(({ p, d }) => { const cat = P.cats[p.c];
+    return { type: 'p', code: `p:${p.la.toFixed(5)},${p.lo.toFixed(5)}`, label: p.n || cat, sub: [p.n ? cat : '', town ? `${fmtDist(d)} del centro de ${NET.nucleos[town.c]?.[0] || ''}` : ''].filter(Boolean).join(' · ') || cat, ico: '📍', la: p.la, lo: p.lo }; });
+}
 async function photon(q, { la = SEVILLA[0], lo = SEVILLA[1], bbox = '-7.6,35.9,-1.6,38.8', tag = '', limit = 6 } = {}, signal) {
   const u = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=${limit}&lat=${la}&lon=${lo}&bbox=${bbox}${tag ? '&osm_tag=' + encodeURIComponent(tag) : ''}`;
   const r = await fetch(u, { signal }); const j = await r.json();
@@ -231,16 +261,14 @@ async function searchAddress(q) {
     const town = townIn(q), words = town ? town.rest : norm(q);
     const tag = PLACE_TAGS.find(([re]) => re.test(words))?.[1] || '';
     const near = town ? { la: town.la, lo: town.lo, bbox: [town.lo - .04, town.la - .03, town.lo + .04, town.la + .03].map(x => x.toFixed(4)).join(',') } : {};
-    const jobs = [photon(q, {}, sig)];
-    if (town && words) jobs.push(photon(tag ? (words.split(' ')[0]) : words, { ...near, tag }, sig).catch(() => []));
-    if (town && tag) jobs.push(photon(town.nm, { ...near, tag, limit: 8 }, sig).catch(() => []));
-    if (!town && tag) jobs.push(photon(words, { tag }, sig).catch(() => []));
-    const res = (await Promise.all(jobs)).flat();
+    const jobs = [searchPois(q).catch(() => []), photon(q, {}, AbortSignal.any ? AbortSignal.any([sig, AbortSignal.timeout(7000)]) : sig).catch(() => [])];
+
+    const [mine, ph] = await Promise.all(jobs);
+    const res = mine.concat(ph.filter(x => !mine.some(m => dist(m.la, m.lo, x.la, x.lo) < 60)));
     // quitar aparcamientos si no se buscan, repetidos y, si hay pueblo, ordenar por cercanía a él
     const wantPark = /parking|aparcamiento/.test(norm(q)), seen = new Set();
     let out = res.filter(x => (wantPark || !/parking|aparcamiento/i.test(x.label) && x.k !== 'amenity:parking') && !seen.has(x.label + '|' + x.code.slice(0, 9)) && seen.add(x.label + '|' + x.code.slice(0, 9)));
-    if (town) out = out.map(x => ({ x, d: dist(x.la, x.lo, town.la, town.lo) })).sort((a, b) => a.d - b.d).filter(o => o.d < 6000).map(o => o.x);
-    if (tag) out.sort((a, b) => (b.k === tag) - (a.k === tag));
+    if (town) out = out.filter(x => dist(x.la, x.lo, town.la, town.lo) < 6000);
     return out.slice(0, 6);
   } catch { return []; }
 }

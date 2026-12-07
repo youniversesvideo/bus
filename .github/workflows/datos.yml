@@ -26,6 +26,10 @@ jobs:
           node-version: 20
       - name: Descargar GTFS y generar data/
         run: node --max-old-space-size=4096 tools/build-data.mjs
+      - name: Sitios de interés de OpenStreetMap (buscador)
+        continue-on-error: true
+        timeout-minutes: 12
+        run: node tools/pois.mjs
       - name: PDF oficiales del Consorcio (sólo las líneas que cambian)
         continue-on-error: true
         timeout-minutes: 25
