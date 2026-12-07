@@ -22,15 +22,15 @@ const group = {};
 for (const [k, v] of CATS) (group[k] ||= []).push(v);
 const q = `[out:json][timeout:180];(${Object.entries(group).map(([k, vs]) => `nwr["${k}"~"^(${vs.join('|')})$"](${BBOX});`).join('')});out center tags;`;
 
-const ENDPOINTS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+const ENDPOINTS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 async function fetchOsm() {
-  for (let round = 0; round < 2; round++) for (const u of ENDPOINTS) {
+  for (let round = 0; round < 4; round++) for (const u of ENDPOINTS) {
     try {
       const r = await fetch(u, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'RutaVerde/1.0 (github.com/youniversesvideo/bus)' }, signal: AbortSignal.timeout(240000) });
       const t = await r.text(); if (!r.ok || t[0] !== '{') throw new Error('HTTP ' + r.status + ' ' + t.slice(0, 80));
       const j = JSON.parse(t); if (!j.elements?.length) throw new Error('sin resultados');
       console.log(`OSM: ${j.elements.length} elementos desde ${u}`); return j.elements;
-    } catch (e) { console.log(`Overpass ${u}: ${e.message}`); await new Promise(r => setTimeout(r, 5000)); }
+    } catch (e) { console.log(`Overpass ${u}: ${e.message}`); await new Promise(r => setTimeout(r, 20000 * (round + 1))); }
   }
   return null;
 }
