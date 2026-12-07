@@ -235,7 +235,7 @@ const CAT_WORDS = { 'Iglesia': ['iglesia', 'parroquia', 'capilla', 'ermita', 'te
 const sing = w => /[lnrdzj]es$/.test(w) && w.length > 4 ? w.slice(0, -2) : /s$/.test(w) && w.length > 3 ? w.slice(0, -1) : w;
 // nombres populares → cómo suelen llamarse en el mapa
 const ALIAS = [['hacienda', ['agencia tributaria', 'hacienda', 'aeat']], ['seguridad social', ['seguridad social', 'inss', 'tesoreria']], ['dgt', ['trafico', 'dgt']], ['trafico', ['trafico', 'dgt']],
-  ['sepe', ['empleo', 'sepe']], ['paro', ['empleo', 'sepe']], ['inem', ['empleo', 'sepe']], ['sae', ['empleo']], ['urgencias', ['hospital', 'urgencia']], ['ambulatorio', ['centro de salud']]];
+  ['sepe', ['empleo', 'sepe']], ['paro', ['empleo', 'sepe']], ['inem', ['empleo', 'sepe']], ['sae', ['empleo']], ['urgencia', ['hospital', 'urgencia']], ['ambulatorio', ['centro de salud']]];
 const STOPW = new Set(['de', 'del', 'la', 'el', 'los', 'las', 'en', 'y', 'un', 'una', 'a', 'al']);
 let POIS = null, lastPos = null;
 function loadPois() { return POIS ||= fetch(DATA + 'pois.json').then(r => r.ok ? r.json() : null).then(d => { if (!d) return null;
