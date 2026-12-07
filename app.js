@@ -1116,8 +1116,10 @@ async function viewMapa(q, rid) {
         const seen = new Set(); ps.forEach(p => { if (seen.has(p.idParada)) return; seen.add(p.idParada); nstops++; const la = +p.latitud, lo = +p.longitud; if (!la) return; pts.push([la, lo]); stopMarker(la, lo, nice(p.nombre), 'c' + p.idParada, c).addTo(lineLayer); });
       } else {
         const key = v.slice(2), ri = NET.routeByKey.get(key); r = NET.routes[ri]; href = '#/l/' + encodeURIComponent(key);
-        const c = routeColor(r); const day = await loadDay(isoToday());
-        const dirs = routeDirections(day.D, ri); const seen = new Set();
+        const c = routeColor(r); let dirs = [];
+        // si hoy no circula (p. ej. trenes que no van todos los días), se mira el recorrido de los próximos días
+        for (let k = 0; k < 8 && !dirs.length; k++) { const d0 = new Date(); d0.setDate(d0.getDate() + k); try { dirs = routeDirections((await loadDay(isoDate(d0))).D, ri); } catch { } }
+        const seen = new Set();
         dirs.forEach((d, i) => { const line = d.canon.s.map(s2 => [NET.lat[s2], NET.lon[s2]]); pts.push(...line); L.polyline(line, { color: c, weight: i ? 4 : 6, opacity: i ? .7 : .9, dashArray: i ? '8 8' : null }).addTo(lineLayer);
           d.canon.s.forEach((s2, j) => { if (seen.has(s2)) return; seen.add(s2); nstops++; stopMarker(NET.lat[s2], NET.lon[s2], stopName(s2), NET.stops[s2][0], c, i === 0 ? j + 1 : 0).addTo(lineLayer); }); });
       }
@@ -1133,7 +1135,7 @@ async function viewMapa(q, rid) {
     const draw = () => {
       const ws = norm($('#lns', bg).value).split(' ').filter(Boolean);
       $('#lnsecs', bg).innerHTML = SECTIONS.map(([k, t]) => { const gs = G.get(k).filter(g => ws.every(w => g.s.includes(w)) && g.rs.some(r => r.f !== 'ctas' || NET.routes.includes(r))); if (!gs.length) return '';
-        const rows = gs.flatMap(g => g.rs.filter(r => NET.routes.includes(r)).map(r => `<button type="button" class="li" data-v="${esc(routeVal(r))}">${rBadge(r)}<span class="grow"><span class="title">${esc(isLong(r) ? r.t || r.n : (r.t || r.n).replace(/\s*\([^)]*\)\s*$/, ''))}</span>${varNote(r.t) ? `<span class="sub">${esc(varNote(r.t))}</span>` : ''}</span></button>`));
+        const rows = gs.flatMap(g => g.rs.filter(r => NET.routes.includes(r) && ws.every(w => norm(r.n + ' ' + (r.t || '') + ' ' + MODE[r.m].label + ' ' + r.f).includes(w))).map(r => `<button type="button" class="li" data-v="${esc(routeVal(r))}">${rBadge(r)}<span class="grow"><span class="title">${esc(isLong(r) ? r.t || r.n : (r.t || r.n).replace(/\s*\([^)]*\)\s*$/, ''))}</span>${varNote(r.t) ? `<span class="sub">${esc(varNote(r.t))}</span>` : ''}</span></button>`));
         return `<details class="sec" data-k="${k}"${ws.length || openSet.has(k) ? ' open' : ''}><summary><span class="secdot" style="background:${MODE[k].color}">${secIcon(k)}</span><span class="grow"><b>${esc(t)}</b><span class="small muted"> · ${rows.length}</span></span><span class="secarrow" aria-hidden="true">▾</span></summary><div class="list">${rows.join('')}</div></details>`; }).join('') || '<div class="empty">Ninguna línea coincide.</div>';
       $$('details.sec', bg).forEach(d => d.ontoggle = () => { if (ws.length) return; d.open ? openSet.add(d.dataset.k) : openSet.delete(d.dataset.k); store.set('mapOpen', [...openSet]); });
     };
