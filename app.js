@@ -143,7 +143,7 @@ let META = null, NET = null, netP = null; const DAYS = new Map();
 async function loadNet() {
   return netP ||= (async () => {
     META = await (await fetch(DATA + 'meta.json', { cache: 'no-cache' })).json();
-    const v = encodeURIComponent(META.generated || '');
+    const v = encodeURIComponent(META.generated || ''); setTimeout(staleNotice, 0);
     const raw = await (await fetch(DATA + 'network.json?v=' + v)).json();
     NET = Router.prepareNetwork(raw);
     NET.routeByKey = new Map(NET.routes.map((r, i) => [r.k, i]));
@@ -236,6 +236,76 @@ function locate() {
     navigator.geolocation.getCurrentPosition(p => res(p.coords), e => rej(new Error(e.code === 1 ? 'Permiso de ubicación denegado' : 'No se pudo obtener tu ubicación')), { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
   });
 }
+/* ---------- Precio aproximado (tarifas oficiales del Consorcio por saltos de zona) ---------- */
+let TARIFAS = null, ZONE = null;
+async function loadFares() {
+  if (TARIFAS) return TARIFAS;
+  let inter = [], sal = new Map();
+  try { const [t, z] = await Promise.all([api('tarifas_interurbanas', { ttl: 7 * DAY }), api('saltos', { ttl: 30 * DAY })]);
+    inter = (t.tarifasInterurbanas || []).map(x => ({ bs: +x.bs, t: +x.tarjeta })).filter(x => x.bs > 0);
+    (z.saltos || []).forEach(x => { if (+x.saltos >= 0) sal.set(x.origen + '|' + x.destino, +x.saltos); }); } catch { }
+  if (!inter.length) inter = [[1.55, .61], [1.70, .64], [1.80, .73], [2.35, 1.01], [3.00, 1.38], [3.80, 1.88]].map(([bs, t]) => ({ bs, t }));
+  return TARIFAS = { inter, sal };
+}
+function zoneOf(i) {
+  ZONE ||= new Array(NET.n);
+  if (ZONE[i] !== undefined) return ZONE[i];
+  const k = NET.stops[i][0], zc = j => { const kk = NET.stops[j][0]; const z = kk[0] === 'c' ? S.parada.get(kk.slice(1))?.idZona : null; return z && z !== 'X' ? z : null; };
+  let z = zc(i);
+  if (!z) for (const [j, d] of nearestStops(NET.lat[i], NET.lon[i], 6, j => NET.stops[j][0][0] === 'c')) { if (d > 3000) break; z = zc(j); if (z) break; }
+  return ZONE[i] = z;
+}
+function saltosEntre(a, b) { const za = zoneOf(a), zb = zoneOf(b); if (!za || !zb) return null; const v = TARIFAS?.sal.get(za + '|' + zb); return v != null ? v : Math.abs(za.charCodeAt(0) - zb.charCodeAt(0)); }
+function legFare(l) {
+  const r = NET.routes[l.r], s = saltosEntre(l.stops[0], l.stops[l.stops.length - 1]), I = TARIFAS.inter, c = (a, n) => a[Math.min(n, a.length - 1)];
+  if (r.f === 'tussam') return { bs: 1.40, t: .76 };
+  if (r.f === 'metro') { const n = Math.min(s ?? 0, 2); return { bs: [1.35, 1.60, 1.80][n], t: [.82, 1.17, 1.37][n] }; }
+  if (s == null) return null;
+  if (r.f === 'ctas') return c(I, s);
+  if (r.f === 'renfe') return { bs: c([1.80, 2.00, 2.70, 3.55, 4.15, 5.30], s), t: c(I, s).t };
+  return { other: true };
+}
+const eur = v => v.toFixed(2).replace('.', ',') + ' €';
+function fareText(j) {
+  if (!TARIFAS || !NET) return '';
+  const legs = (j.parts ? j.parts.flatMap(p => p.j.legs) : j.legs).filter(l => l.type === 'ride');
+  let bs = 0, t = 0, other = false, unknown = false;
+  for (const l of legs) { const f = legFare(l); if (!f) unknown = true; else if (f.other) other = true; else { bs += f.bs; t += f.t; } }
+  if (unknown || (!bs && !other)) return '';
+  if (!bs) return '💶 precio según Renfe/ALSA';
+  return `💶 ~${eur(t)} con tarjeta · ${eur(bs)} en billete${other ? ' + Renfe/ALSA' : ''}`;
+}
+
+/* ---------- Sevici (bicis públicas de Sevilla, datos de CityBikes) ---------- */
+let SEVI = null, seviT = 0;
+async function loadSevici() {
+  if (SEVI && Date.now() - seviT < 60000) return SEVI;
+  const r = await fetch('https://api.citybik.es/v2/networks/sevici?fields=stations'); if (!r.ok) throw new Error('Sevici no responde');
+  const d = await r.json(); seviT = Date.now();
+  return SEVI = (d.network?.stations || []).map(x => ({ n: nice(String(x.name || '').replace(/^[_\d\s-]+/, '')), la: x.latitude, lo: x.longitude, b: x.free_bikes ?? 0, e: x.empty_slots ?? 0, ok: x.extra?.renting !== false && x.extra?.status !== 'CLOSED' }));
+}
+function nearestSevi(la, lo, need) {
+  let best = null, bd = 600;
+  for (const x of SEVI || []) { if (!x.ok || (need === 'b' ? x.b < 1 : x.e < 1)) continue; const d = dist(la, lo, x.la, x.lo); if (d < bd) { bd = d; best = { ...x, d }; } }
+  return best;
+}
+async function fillSevici(root) {
+  const els = $$('.sevici', root); if (!els.length) return;
+  try { await loadSevici(); } catch { els.forEach(e => e.remove()); return; }
+  els.forEach(e => { const [a1, o1, a2, o2] = e.dataset.p.split(',').map(Number); const p = nearestSevi(a1, o1, 'b'), q = nearestSevi(a2, o2, 'e');
+    e.innerHTML = p && q ? `🚲 <b>Sevici:</b> coge una en ${esc(p.n)} (${p.b} bicis, a ${fmtDist(p.d)}) y déjala en ${esc(q.n)} (${q.e} huecos, a ${fmtDist(q.d)} de la parada).` : ''; });
+}
+
+/* ---------- Aviso si los horarios no se han actualizado ---------- */
+function staleNotice() {
+  if (!META?.generated || $('#stale')) return;
+  const days = Math.floor((Date.now() - new Date(META.generated).getTime()) / 864e5);
+  if (days < 2) return;
+  const b = document.createElement('div'); b.id = 'stale'; b.className = 'stale'; b.setAttribute('role', 'status');
+  b.innerHTML = `⚠️ Los horarios llevan ${days} días sin actualizarse: puede haber cambios. Confírmalos en las webs oficiales.`;
+  $('header.top').after(b);
+}
+
 function nearestStops(lat, lon, n = 25, filter) {
   const out = [];
   for (let i = 0; i < NET.n; i++) { if (filter && !filter(i)) continue; out.push([i, dist(lat, lon, NET.lat[i], NET.lon[i])]); }
@@ -336,7 +406,7 @@ async function route() {
   const id = ++renderId; const { parts, q } = parseHash();
   const tab = { linea: 'lineas', l: 'lineas', parada: 'paradas', viaje: 'ruta', directos: 'ruta', favoritos: 'mas' }[parts[0]] || parts[0] || 'ruta';
   main.classList.remove('full');
-  $$('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
+  $$('#tabs a').forEach(a => { const on = a.dataset.tab === tab; a.classList.toggle('on', on); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
   window.scrollTo(0, 0);
   try {
     if (parts[0] === 'linea' && parts[1]) await viewLineaCtas(parts[1], q, id);
@@ -523,7 +593,7 @@ async function runPlan(O, D, V, stay, fecha, from, mode, ahora, out, rid, acc = 
   const empty = [A, B, Vv].filter(Boolean).find(x => !x.access.size);
   if (empty) { out.innerHTML = `<div class="card note">No hay paradas de transporte público cerca de ${esc(empty.label)}. Prueba con una calle o una parada concreta.</div>`; return; }
   const overlap = Vv ? 0 : splitAccess(A, B);
-  const day = await loadDay(fecha); if (rid !== renderId) return;
+  const [day] = await Promise.all([loadDay(fecha), loadFares().catch(() => null)]); if (rid !== renderId) return;
   const isTodayF = fecha === isoToday();
   // Si es «salir ahora», incluir también las salidas de los últimos 25 min: el bus puede ir con retraso
   const back = mode === 'salir' && ahora && isTodayF ? 20 : 0;
@@ -654,9 +724,9 @@ function optCard(j, i, isTodayF) {
     else if (l.bike) chips.push(`<span class="walkchip bike">${ICON.bike}${l.w}′</span>`);
     else if (l.w >= 3 && (l.first || l.final)) chips.push(`<span class="walkchip">${ICON.walk}${l.w}′</span>`);
   });
-  const firstRide = j.legs.find(l => l.type === 'ride');
+  const firstRide = j.legs.find(l => l.type === 'ride'), fare = fareText(j);
   return `<div class="opt${maybe ? ' maybe' : ''}" data-i="${i}"><button type="button" class="sum"><div class="times"><b>${fmt(j.dep)}</b><span class="muted">→</span><b>${fmt(j.arr)}</b>${j.arr >= 1440 ? '<span class="tag warn">+1 día</span>' : ''}<span class="dur">${fmtDur(j.arr - j.dep)}</span></div>
-    <div class="legs">${chips.join('<span class="sep">›</span>')}</div>
+    <div class="legs">${chips.join('<span class="sep">›</span>')}</div>${fare ? `<div class="fare small">${fare}</div>` : ''}
     <div class="small muted">${w ? `<span class="when${maybe ? ' late' : ''}">${w}</span> · ` : ''}${j.rides === 1 ? 'Directo' : `${j.rides - 1} transbordo${j.rides > 2 ? 's' : ''}`} · ${(() => { const b = j.legs.filter(l => l.bike).reduce((a, l) => a + l.w, 0), u = j.legs.filter(l => l.urban).reduce((a, l) => a + l.w, 0), w = j.walk - b - u; return [b ? b + ' min en bici' : '', w > 0 || !b ? w + ' min a pie' : ''].filter(Boolean).join(' · '); })()} · sube en ${esc(stopName(firstRide.stops[0]))} a las ${fmt(firstRide.dep)}</div></button><div class="detail" hidden></div></div>`;
 }
 function toggleOpt(el, j, A, B, rid) {
@@ -669,6 +739,7 @@ function toggleOpt(el, j, A, B, rid) {
     d.innerHTML = parts.map((p, k) => (k ? `<div class="viabox">📍 <b>Parada en ${esc(p.A.label)}</b><br><span class="small">Llegas a las ${fmt(parts[k - 1].j.arr)} · ${j.legs.find(l => l.type === 'via').stay ? 'te quedas ' + fmtDur(j.legs.find(l => l.type === 'via').stay) + ' · ' : ''}sigues a las ${fmt(p.j.dep)}</span></div>` : '') + timeline(p.j, p.A, p.B)).join('')
       + `<div class="map small"></div>`;
     drawJourney($('.map', d), parts, rid);
+    fillSevici(d);
   }
 }
 function timeline(j, A, B) {
@@ -676,7 +747,7 @@ function timeline(j, A, B) {
   const walkRow = (txt, l, link, kind) => `<div class="st"><span class="t"></span><span class="g walk${kind === 'bike' ? ' bike' : ''}"></span><span class="b"><span class="meta">${kind === 'urban' ? '🏙️' : (kind === 'bike' ? ICON.bike : ICON.walk).replace('<svg', '<svg style="width:15px;height:15px;vertical-align:-3px"')} ${txt}${link ? ` · <a href="${link}" target="_blank" rel="noopener">${kind === 'bike' ? 'ruta en bici (Google Maps)' : kind === 'urban' ? 'ver en Google Maps' : 'ruta a pie'} ↗</a>` : ''}</span></span></div>`;
   j.legs.forEach((l, k) => {
     if (l.type === 'walk') {
-      if (l.first) { if (l.w > 0 || A.kind !== 's') h += `<div class="st"><span class="t">${fmt(j.dep)}</span><span class="g walk start"><span class="pt" style="--lc:var(--ink)"></span></span><span class="b"><span class="nm">${esc(A.label)}</span></span></div>`; if (l.w > 0) { const o = A.lat != null && A.kind !== 'n' ? `&origin=${A.lat},${A.lon}` : ''; h += l.urban ? walkRow(`Traslado urbano ~${l.w} min (${fmtDist(l.m)}) hasta ${esc(stopName(l.to))}: en bus urbano, taxi o a pie (tiempo estimado, este transporte aún no está en Ruta Verde)`, l, `https://www.google.com/maps/dir/?api=1${o}&destination=${NET.lat[l.to]},${NET.lon[l.to]}&travelmode=transit`, 'urban') : l.bike ? walkRow(`En bici ${l.w} min${l.m ? ' (' + fmtDist(l.m) + ')' : ''} hasta ${esc(stopName(l.to))}`, l, `https://www.google.com/maps/dir/?api=1${o}&destination=${NET.lat[l.to]},${NET.lon[l.to]}&travelmode=bicycling`, 'bike') : walkRow(`Camina ${l.w} min${l.m ? ' (' + fmtDist(l.m) + ')' : ''} hasta ${esc(stopName(l.to))}`, l, `https://www.google.com/maps/dir/?api=1${o}&destination=${NET.lat[l.to]},${NET.lon[l.to]}&travelmode=walking`); } }
+      if (l.first) { if (l.w > 0 || A.kind !== 's') h += `<div class="st"><span class="t">${fmt(j.dep)}</span><span class="g walk start"><span class="pt" style="--lc:var(--ink)"></span></span><span class="b"><span class="nm">${esc(A.label)}</span></span></div>`; if (l.w > 0) { const o = A.lat != null && A.kind !== 'n' ? `&origin=${A.lat},${A.lon}` : ''; h += l.urban ? walkRow(`Traslado urbano ~${l.w} min (${fmtDist(l.m)}) hasta ${esc(stopName(l.to))}: en bus urbano, taxi o a pie (tiempo estimado, este transporte aún no está en Ruta Verde)`, l, `https://www.google.com/maps/dir/?api=1${o}&destination=${NET.lat[l.to]},${NET.lon[l.to]}&travelmode=transit`, 'urban') : l.bike ? walkRow(`En bici ${l.w} min${l.m ? ' (' + fmtDist(l.m) + ')' : ''} hasta ${esc(stopName(l.to))}${A.lat != null && inSevillaArea(A.lat, A.lon) ? `<span class="sevici" data-p="${A.lat},${A.lon},${NET.lat[l.to]},${NET.lon[l.to]}"></span>` : ''}`, l, `https://www.google.com/maps/dir/?api=1${o}&destination=${NET.lat[l.to]},${NET.lon[l.to]}&travelmode=bicycling`, 'bike') : walkRow(`Camina ${l.w} min${l.m ? ' (' + fmtDist(l.m) + ')' : ''} hasta ${esc(stopName(l.to))}`, l, `https://www.google.com/maps/dir/?api=1${o}&destination=${NET.lat[l.to]},${NET.lon[l.to]}&travelmode=walking`); } }
       else if (l.final) { if (l.w > 0 && l.urban) h += walkRow(`Traslado urbano ~${l.w} min (${fmtDist(l.m)}) hasta el destino: en bus urbano, taxi o a pie (tiempo estimado)`, l, `https://www.google.com/maps/dir/?api=1&origin=${NET.lat[l.from]},${NET.lon[l.from]}&destination=${B.lat},${B.lon}&travelmode=transit`, 'urban'); else if (l.w > 0) { const dst = B.kind === 'n' ? encodeURIComponent(B.label + ', Sevilla') : B.lat != null ? `${B.lat},${B.lon}` : ''; const u = dst ? `https://www.google.com/maps/dir/?api=1&origin=${NET.lat[l.from]},${NET.lon[l.from]}&destination=${dst}&travelmode=${l.bike ? 'bicycling' : 'walking'}` : ''; h += l.bike ? walkRow(`En bici ${l.w} min${l.m ? ' (' + fmtDist(l.m) + ')' : ''} hasta el destino`, l, u, 'bike') : walkRow(`Camina ${l.w} min${l.m ? ' (' + fmtDist(l.m) + ')' : ''} hasta el destino`, l, u); } if (l.w > 0 || B.kind !== 's') h += `<div class="st"><span class="t">${fmt(j.arr)}</span><span class="g end walk"><span class="pt" style="--lc:var(--ink)"></span></span><span class="b"><span class="nm">${esc(B.label)}</span><span class="meta">Llegada</span></span></div>`; }
       else h += walkRow(`Transbordo: camina ${l.w} min${l.m ? ' (' + fmtDist(l.m) + ')' : ''} hasta ${esc(stopName(l.to))}`);
       return;
@@ -1169,6 +1240,17 @@ async function viewMapa(q, rid) {
     if (picked && picked.label === v) return showNear(picked.code, picked.label);
     const it = searchLocal(v)[0] || (await searchAddress(v))[0]; if (it) { picked = it; showNear(it.code, it.label); } else $('#lninfo').innerHTML = '<div class="maphint note">No encuentro ese sitio. Prueba a escribirlo de otra forma.</div>'; };
   const loc = L.control({ position: 'topright' }); loc.onAdd = () => { const d = L.DomUtil.create('button', 'maploc'); d.textContent = '📍'; d.title = 'Mi ubicación'; d.onclick = async ev => { ev.stopPropagation(); try { const c = await locate(); map.setView([c.latitude, c.longitude], 16); L.circleMarker([c.latitude, c.longitude], { radius: 8, color: '#fff', weight: 3, fillColor: '#1a73e8', fillOpacity: 1 }).addTo(map); } catch (er) { toast(er.message); } }; return d; }; loc.addTo(map);
+  // Capa de Sevici (bicis públicas) con bicis y huecos libres
+  const seviLayer = L.layerGroup(); let seviOn = false;
+  const sv = L.control({ position: 'topright' }); sv.onAdd = () => { const d = L.DomUtil.create('button', 'maploc sevibtn'); d.type = 'button'; d.textContent = '🚲'; d.title = 'Ver estaciones de Sevici'; d.setAttribute('aria-label', d.title); d.setAttribute('aria-pressed', 'false');
+    d.onclick = async ev => { ev.stopPropagation(); seviOn = !seviOn; d.classList.toggle('on', seviOn); d.setAttribute('aria-pressed', String(seviOn));
+      if (!seviOn) { seviLayer.remove(); return; }
+      try { const st = await loadSevici(); seviLayer.clearLayers();
+        st.forEach(x => L.circleMarker([x.la, x.lo], { radius: 6, weight: 2, color: '#fff', fillColor: !x.ok ? '#888' : x.b ? '#e2001a' : '#f0a000', fillOpacity: .95 }).addTo(seviLayer)
+          .bindPopup(`<b>Sevici · ${esc(x.n)}</b><br>${x.ok ? `🚲 ${x.b} bicis · 🅿️ ${x.e} huecos` : 'Fuera de servicio'}<br><span class="small">Datos en tiempo real de CityBikes</span>`));
+        seviLayer.addTo(map); toast(`Sevici: ${st.length} estaciones (rojo: con bicis, naranja: sin bicis)`);
+      } catch { toast('No se pudieron cargar las estaciones de Sevici'); seviOn = false; d.classList.remove('on'); } };
+    L.DomEvent.disableClickPropagation(d); return d; }; sv.addTo(map);
   if (q.l) { $('#ln').value = q.l; $('#lnlbl').textContent = valLabel(q.l); showLine(q.l); } else drawStops();
   if (!q.l && q.c) showNear(q.c, q.cl || '');
   else if (!q.l && q.s) $('#msf').requestSubmit();
@@ -1201,6 +1283,7 @@ async function viewParada(key, q, rid) {
     const shown = rows.slice(0, 40);
     $('#sv').innerHTML = (shown.length ? `<div class="list">${shown.map(x => { const r = NET.routes[x.r], w = x.tm - now; const href = r.f === 'ctas' ? `#/linea/${esc(r.id)}` : `#/l/${encodeURIComponent(r.k)}`; return `<a class="trip${w < 0 ? ' past' : ''}" href="${href}"><div class="tt"><b>${fmt(x.tm)}</b><small>${w < 0 ? 'hace ' + (-w) + ' min' : w === 0 ? 'ahora' : w < 60 ? 'en ' + w + ' min' : ''}</small></div><div class="tb"><div>${rBadge(r)}</div><div class="rt">hacia <b>${esc(x.h)}</b></div>${sibs.length > 1 ? `<div class="meta">${esc(stopName(x.s))}</div>` : ''}</div></a>`; }).join('')}</div>` : '<div class="empty">No hay salidas programadas en las próximas 3 horas.</div>')
       + `<div class="tiny muted" style="margin-top:6px">Horario programado, no en tiempo real. Las salidas en gris de los últimos 15 min puede que aún no hayan pasado.</div>`
+      + ([...routes].some(ri => NET.routes[ri].f === 'tussam') ? `<div class="tiny muted" style="margin-top:4px">⏱️ El tiempo real de TUSSAM (lo que marcan los paneles de las paradas) solo está en su app oficial, AppTUSSAM: no lo publican en abierto. <a href="https://www.tussam.es" target="_blank" rel="noopener">tussam.es ↗</a></div>` : '')
       + (routes.size ? `<h3>Líneas que paran aquí</h3><div class="tiles">${(stopGroups = groupRoutes([...routes].map(ri => NET.routes[ri]))).map(tile).join('')}</div>` : '');
     $$('[data-g]', $('#sv')).forEach(b => b.onclick = () => openVariants(stopGroups[+b.dataset.g]));
   } catch (e) { $('#sv').innerHTML = `<div class="note">${esc(e.message)}</div>`; }
@@ -1287,7 +1370,7 @@ function goHome() {
   try { navigator.serviceWorker?.getRegistration().then(r => r && r.update()); } catch { }
   if (location.hash && location.hash !== '#' && location.hash !== '#/ruta') location.href = location.pathname + location.search; else location.reload();
 }
-$('#hlogo').addEventListener('click', goHome);
+$('#hlogo').addEventListener('click', goHome); $('#hlogo').setAttribute('role', 'button'); $('#hlogo').tabIndex = 0; $('#hlogo').setAttribute('aria-label', 'Inicio (recargar)'); $('#hlogo').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); goHome(); } });
 $('#title').addEventListener('click', () => { if (!$('#hlogo').hidden) goHome(); });
 (async () => {
   try { await loadBase(); }
