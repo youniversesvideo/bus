@@ -20,9 +20,11 @@ const CATS = [
   ['tourism', 'viewpoint', 'Mirador'], ['tourism', 'picnic_site', 'Merendero'], ['leisure', 'nature_reserve', 'Espacio natural'], ['boundary', 'protected_area', 'Espacio natural'],
   ['leisure', 'garden', 'Jardín'], ['historic', 'castle', 'Castillo'], ['historic', 'monument', 'Monumento'], ['historic', 'archaeological_site', 'Yacimiento'], ['historic', 'ruins', 'Yacimiento'],
   ['tourism', 'zoo', 'Zoo'], ['tourism', 'theme_park', 'Parque temático'], ['tourism', 'camp_site', 'Camping'], ['leisure', 'playground', 'Parque infantil'], ['tourism', 'information', 'Información turística'],
+  ['leisure', 'dog_park', 'Parque canino'], ['leisure', 'fitness_centre', 'Gimnasio'], ['leisure', 'sports_hall', 'Pabellón'], ['leisure', 'swimming_pool', 'Piscina'],
+  ['leisure', 'golf_course', 'Golf'], ['leisure', 'horse_riding', 'Centro hípico'], ['leisure', 'track', 'Pista de atletismo'], ['leisure', 'pitch', 'Pista deportiva'], ['leisure', 'fitness_station', 'Gimnasio al aire libre'],
   ['building', 'church', 'Iglesia'], ['building', 'chapel', 'Iglesia'], ['building', 'cathedral', 'Iglesia'], ['historic', 'church', 'Iglesia']
 ];
-const NEED_NAME = new Set(['park', 'attraction', 'hotel', 'station', 'stadium', 'sports_centre', 'university', 'school', 'college', 'language_school', 'government', 'employment_agency', 'bank', 'fuel', 'dentist', 'social_facility', 'garden', 'nature_reserve', 'protected_area', 'castle', 'monument', 'archaeological_site', 'ruins', 'playground', 'information', 'camp_site']);
+const NEED_NAME = new Set(['park', 'attraction', 'hotel', 'station', 'stadium', 'sports_centre', 'university', 'school', 'college', 'language_school', 'government', 'employment_agency', 'bank', 'fuel', 'dentist', 'social_facility', 'garden', 'nature_reserve', 'protected_area', 'castle', 'monument', 'archaeological_site', 'ruins', 'playground', 'information', 'camp_site', 'swimming_pool', 'track', 'sports_hall', 'fitness_centre']);
 const byKey = new Map(CATS.map(([k, v], i) => [k + '=' + v, i]));
 const group = {};
 for (const [k, v] of CATS) (group[k] ||= []).push(v);
@@ -51,7 +53,15 @@ for (const e of els) {
   let ci = -1, val = '';
   for (const [k, v] of CATS) if (t[k] === v) { ci = byKey.get(k + '=' + v); val = v; break; }
   if (ci < 0) continue;
-  const name = (t.name || '').trim();
+  let name = (t.name || '').trim();
+  if (val === 'pitch') {
+    if (t.access === 'private' || t.access === 'customers') continue;
+    const sp = String(t.sport || '');
+    const lab = /soccer|football/.test(sp) ? 'Campo de fútbol' : /padel/.test(sp) ? 'Pista de pádel' : /tennis/.test(sp) ? 'Pista de tenis' : /basketball/.test(sp) ? 'Pista de baloncesto' : /skateboard/.test(sp) ? 'Skatepark' : null;
+    if (!lab || (!name && !/soccer|padel|tennis|skateboard/.test(sp))) continue;
+    ci = CATS.findIndex(c => c[2] === lab); if (ci < 0) { CATS.push(['leisure', 'pitch:' + lab, lab]); ci = CATS.length - 1; }
+  }
+  if (val === 'swimming_pool' && t.access === 'private') continue;
   const key = CATS[ci][0];
   if (!name && (NEED_NAME.has(val) && (key !== 'amenity' || ['bank', 'fuel', 'dentist', 'social_facility'].includes(val)) || key === 'building' || key === 'office')) continue;
   const k = ci + '|' + name + '|' + la.toFixed(3) + ',' + lo.toFixed(3); if (seen.has(k)) continue; seen.add(k);

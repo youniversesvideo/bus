@@ -232,7 +232,11 @@ const CAT_WORDS = { 'Iglesia': ['iglesia', 'parroquia', 'capilla', 'ermita', 'te
   'Ruta en bici': ['ruta en bici', 'ruta bici', 'rutas en bici', 'carril bici', 'via verde', 'ruta verde', 'cicloturismo', 'bici', 'ciclista'], 'Sendero': ['sendero', 'senderismo', 'ruta a pie', 'ruta de senderismo', 'caminar', 'ruta para caminar', 'camino natural'],
   'Guardería': ['guarderia', 'escuela infantil', 'infantil'], 'Academia': ['academia', 'escuela de idiomas', 'idiomas'], 'Conservatorio': ['conservatorio', 'escuela de musica'], 'Biblioteca': ['biblioteca'],
   'Policía': ['policia', 'guardia civil', 'comisaria'], 'Correos': ['correos', 'oficina de correos'], 'Teatro': ['teatro'], 'Cine': ['cine'], 'Juzgado': ['juzgado'],
-  'Centro cívico': ['centro civico'], 'Estación de autobuses': ['estacion de autobuses'], 'Polideportivo': ['polideportivo', 'piscina', 'pabellon'], 'Estadio': ['estadio', 'campo de futbol'],
+  'Centro cívico': ['centro civico'], 'Estación de autobuses': ['estacion de autobuses'], 'Polideportivo': ['polideportivo', 'centro deportivo', 'centro de deporte', 'complejo deportivo', 'instalacion deportiva', 'deporte', 'deportivo'], 'Estadio': ['estadio'],
+  'Parque canino': ['parque canino', 'parque de perro', 'parque para perro', 'pipican', 'pipi can', 'zona canina', 'perro'], 'Gimnasio': ['gimnasio', 'gym', 'fitness'], 'Pabellón': ['pabellon', 'pabellon deportivo'],
+  'Piscina': ['piscina', 'piscina municipal'], 'Golf': ['golf', 'campo de golf'], 'Centro hípico': ['centro hipico', 'hipica', 'caballo', 'equitacion'], 'Pista de atletismo': ['pista de atletismo', 'atletismo'],
+  'Campo de fútbol': ['campo de futbol', 'futbol', 'campo de futbito', 'futbito'], 'Pista de pádel': ['padel', 'pista de padel'], 'Pista de tenis': ['tenis', 'pista de tenis'],
+  'Pista de baloncesto': ['baloncesto', 'canasta', 'pista de baloncesto'], 'Skatepark': ['skatepark', 'skate', 'patinaje'], 'Gimnasio al aire libre': ['calistenia', 'gimnasio al aire libre', 'aparatos de ejercicio'],
   'Parque': ['parque'], 'Supermercado': ['supermercado', 'super'], 'Centro comercial': ['centro comercial', 'comercial'], 'Museo': ['museo'], 'Monumento': ['monumento'], 'Hotel': ['hotel'],
   'Cementerio': ['cementerio'], 'Estación': ['estacion'] };
 // plural → singular («centros comerciales» → «centro comercial»)
@@ -881,27 +885,50 @@ function timeline(j, A, B) {
   });
   return h + '</div>';
 }
+/* Trazado por calles y caminos (OSRM de OpenStreetMap, FOSSGIS). Si falla, se queda la línea recta. */
+const ROUTED = new Map();
+async function routed(profile, pts) {
+  if (pts.length < 2) return null;
+  // como mucho 80 puntos de paso
+  let p = pts; if (p.length > 80) { const st = (p.length - 1) / 79; p = Array.from({ length: 80 }, (_, i) => pts[Math.round(i * st)]); }
+  const key = profile + '|' + p.map(([a, b]) => a.toFixed(5) + ',' + b.toFixed(5)).join(';');
+  if (ROUTED.has(key)) return ROUTED.get(key);
+  const pr = (async () => {
+    const u = `https://routing.openstreetmap.de/routed-${profile}/route/v1/driving/${p.map(([a, b]) => b.toFixed(6) + ',' + a.toFixed(6)).join(';')}?overview=full&geometries=geojson&continue_straight=false`;
+    const r = await fetch(u, { signal: AbortSignal.timeout ? AbortSignal.timeout(9000) : undefined }); const j = await r.json();
+    if (j.code !== 'Ok' || !j.routes?.[0]) return null;
+    return { line: j.routes[0].geometry.coordinates.map(([lo, la]) => [la, lo]), m: j.routes[0].distance };
+  })().catch(() => null);
+  ROUTED.set(key, pr); return pr;
+}
 async function drawJourney(el, parts, rid) {
   try {
     const L = await getLeaflet(); if (rid !== renderId || !el.isConnected) return;
     const map = L.map(el, { zoomControl: false, attributionControl: true }); tiles(L, map); L.control.zoom({ position: 'topright' }).addTo(map);
-    const pts = []; const ll = i => [NET.lat[i], NET.lon[i]];
+    const pts = [], later = []; const ll = i => [NET.lat[i], NET.lon[i]];
+    const pathLen = a => a.reduce((s2, p, i) => i ? s2 + dist(a[i - 1][0], a[i - 1][1], p[0], p[1]) : 0, 0);
+    map.attributionControl.addAttribution('Rutas: <a href="https://routing.openstreetmap.de" target="_blank" rel="noopener">OSRM / FOSSGIS</a>');
     const pin = (p, bg, txt) => { const m = L.marker(p, { icon: L.divIcon({ className: '', html: `<div class="pin big" style="background:${bg}"></div>`, iconSize: [22, 22], iconAnchor: [11, 11] }) }).addTo(map); if (txt) m.bindTooltip(txt); };
     parts.forEach(({ j, A, B }, k) => {
       j.legs.forEach(l => {
         if (l.type === 'ride') {
-          const c = routeColor(NET.routes[l.r]); const line = l.stops.map(ll); pts.push(...line);
-          L.polyline(line, { color: c, weight: 6, opacity: .9 }).addTo(map);
+          const rr = NET.routes[l.r], c = routeColor(rr); const line = l.stops.map(ll); pts.push(...line);
+          const pl = L.polyline(line, { color: c, weight: 6, opacity: .9 }).addTo(map);
+          // autobuses por la carretera, pasando por sus paradas; metro, tren y tranvía entre estaciones
+          if (['bus', 'urb', 'coach'].includes(rr.m)) later.push(async () => { const g = await routed('car', line); if (g && g.m < 2.5 * pathLen(line) + 1500) pl.setLatLngs(g.line); });
           l.stops.forEach((s2, x) => { if (x === 0 || x === l.stops.length - 1) L.circleMarker(ll(s2), { radius: 7, color: '#fff', weight: 3, fillColor: c, fillOpacity: 1 }).addTo(map).bindTooltip(stopName(s2)); else L.circleMarker(ll(s2), { radius: 3, color: c, weight: 1, fillColor: '#fff', fillOpacity: 1 }).addTo(map); });
         } else if (l.type === 'walk') {
           const a = l.first ? (A.kind !== 'n' ? [A.lat, A.lon] : null) : ll(l.from), b = l.final ? (B.kind !== 'n' ? [B.lat, B.lon] : null) : ll(l.to);
-          if (a && b) { L.polyline([a, b], l.bike ? { color: '#1a73e8', weight: 5, dashArray: '8 8', lineCap: 'round' } : { color: '#6b7a73', weight: 4, dashArray: '2 8', lineCap: 'round' }).addTo(map); pts.push(a, b); }
+          if (a && b) { const wl = L.polyline([a, b], l.bike ? { color: '#1a73e8', weight: 5, dashArray: '8 8', lineCap: 'round' } : { color: '#6b7a73', weight: 4, dashArray: '2 8', lineCap: 'round' }).addTo(map); pts.push(a, b);
+            if (dist(a[0], a[1], b[0], b[1]) > 60) later.push(async () => { const g = await routed(l.bike ? 'bike' : 'foot', [a, b]); if (g) wl.setLatLngs(g.line); }); }
         }
       });
       if (k === 0 && A.kind !== 'n' && A.lat != null) pin([A.lat, A.lon], '#14201b', A.label);
       if (B.kind !== 'n' && B.lat != null) pin([B.lat, B.lon], k === parts.length - 1 ? '#0b7a55' : '#f5a300', B.label);
     });
     if (pts.length) map.fitBounds(L.latLngBounds(pts), { padding: [24, 24] });
+    // primero se ve el mapa con líneas rectas; luego se cambian por el camino real, de uno en uno
+    for (const f of later) { if (!el.isConnected) break; await f(); }
   } catch (e) { el.innerHTML = `<div class="note">No se pudo cargar el mapa (${esc(e.message)}).</div>`; }
 }
 
