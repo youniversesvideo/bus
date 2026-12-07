@@ -217,34 +217,50 @@ function townIn(q) {
   return null;
 }
 // Sitios de interés (OpenStreetMap, se actualizan cada noche)
-const CAT_WORDS = { 'Iglesia': 'iglesia parroquia capilla ermita templo', 'Mercado': 'mercado abastos', 'Hospital': 'hospital', 'Centro de salud': 'centro de salud ambulatorio consultorio medico',
-  'Farmacia': 'farmacia', 'Ayuntamiento': 'ayuntamiento ayto', 'Colegio': 'colegio cole escuela ceip', 'Universidad': 'universidad facultad', 'Instituto': 'instituto ies',
-  'Biblioteca': 'biblioteca', 'Policía': 'policia guardia civil comisaria', 'Correos': 'correos', 'Teatro': 'teatro', 'Cine': 'cine', 'Juzgado': 'juzgado juzgados',
-  'Centro cívico': 'centro civico', 'Estación de autobuses': 'estacion autobuses', 'Polideportivo': 'polideportivo piscina pabellon', 'Estadio': 'estadio campo futbol',
-  'Parque': 'parque', 'Supermercado': 'supermercado super', 'Centro comercial': 'centro comercial', 'Museo': 'museo', 'Monumento': 'monumento', 'Hotel': 'hotel',
-  'Cementerio': 'cementerio', 'Estación': 'estacion' };
-let POIS = null;
+const CAT_WORDS = { 'Iglesia': ['iglesia', 'parroquia', 'capilla', 'ermita', 'templo', 'basilica', 'catedral', 'convento'], 'Mercado': ['mercado', 'mercado de abastos', 'abastos'],
+  'Hospital': ['hospital'], 'Centro de salud': ['centro de salud', 'ambulatorio', 'consultorio', 'medico', 'clinica'], 'Farmacia': ['farmacia'], 'Ayuntamiento': ['ayuntamiento', 'ayto'],
+  'Colegio': ['colegio', 'cole', 'escuela', 'ceip'], 'Universidad': ['universidad', 'facultad'], 'Instituto': ['instituto', 'ies'], 'Biblioteca': ['biblioteca'],
+  'Policía': ['policia', 'guardia civil', 'comisaria'], 'Correos': ['correos', 'oficina de correos'], 'Teatro': ['teatro'], 'Cine': ['cine'], 'Juzgado': ['juzgado'],
+  'Centro cívico': ['centro civico'], 'Estación de autobuses': ['estacion de autobuses'], 'Polideportivo': ['polideportivo', 'piscina', 'pabellon'], 'Estadio': ['estadio', 'campo de futbol'],
+  'Parque': ['parque'], 'Supermercado': ['supermercado', 'super'], 'Centro comercial': ['centro comercial', 'comercial'], 'Museo': ['museo'], 'Monumento': ['monumento'], 'Hotel': ['hotel'],
+  'Cementerio': ['cementerio'], 'Estación': ['estacion'] };
+// plural → singular («centros comerciales» → «centro comercial»)
+const sing = w => /[lnrdzj]es$/.test(w) && w.length > 4 ? w.slice(0, -2) : /s$/.test(w) && w.length > 3 ? w.slice(0, -1) : w;
+const STOPW = new Set(['de', 'del', 'la', 'el', 'los', 'las', 'en', 'y', 'un', 'una', 'a', 'al']);
+let POIS = null, lastPos = null;
 function loadPois() { return POIS ||= fetch(DATA + 'pois.json').then(r => r.ok ? r.json() : null).then(d => d && { cats: d.cats, p: d.p.map(([n, c, la, lo]) => ({ n, c, la: la / 1e5, lo: lo / 1e5, s: norm(n) })) }).catch(() => (POIS = null)); }
+// posición reciente sin esperar (solo si ya hay permiso)
+async function quickPos() {
+  if (lastPos && Date.now() - lastPos.t < 600000) return lastPos;
+  if (!(await geoGranted().catch(() => false))) return null;
+  return new Promise(res => navigator.geolocation.getCurrentPosition(p => res(lastPos = { la: p.coords.latitude, lo: p.coords.longitude, t: Date.now() }), () => res(null), { maximumAge: 600000, timeout: 1500 }));
+}
 async function searchPois(q) {
   const P = await loadPois(); if (!P) return [];
-  const town = townIn(q); let words = (town ? town.rest : norm(q)).split(' ').filter(w => w && !['de', 'del', 'la', 'el', 'los', 'las', 'en', 'y'].includes(w));
-  if (!words.length && !town) return [];
-  // palabras que indican el tipo de sitio
-  const catHit = new Set(); P.cats.forEach((c, i) => { const ws = (CAT_WORDS[c] || norm(c)).split(' '); if (words.some(w => ws.includes(w) || ws.includes(w.replace(/s$/, '')))) catHit.add(i); });
-  const isCatWord = w => P.cats.some(c => (CAT_WORDS[c] || '').split(' ').some(x => x === w || x === w.replace(/s$/, '')));
-  const nameWords = words.filter(w => !isCatWord(w));
-  const ref = town || { la: SEVILLA[0], lo: SEVILLA[1] }, maxD = town ? 3500 : 40000;
+  const town = townIn(q);
+  let text = ' ' + (town ? town.rest : norm(q)).split(' ').map(sing).join(' ') + ' ';
+  // tipos de sitio por frase completa, de la más larga a la más corta
+  const phrases = []; P.cats.forEach((c, i) => (CAT_WORDS[c] || [norm(c)]).forEach(ph => phrases.push([ph, c])));
+  phrases.sort((a, b) => b[0].length - a[0].length);
+  const catNames = new Set();
+  for (const [ph, c] of phrases) { if (text.includes(' ' + ph + ' ')) { catNames.add(c); text = text.replace(' ' + ph + ' ', ' '); } }
+  const catHit = new Set(P.cats.map((c, i) => catNames.has(c) ? i : -1).filter(i => i >= 0));
+  const nameWords = text.split(' ').filter(w => w && !STOPW.has(w));
+  if (!catHit.size && !nameWords.length) return [];
+  const pos = town ? null : await quickPos();
+  const ref = town || pos || { la: SEVILLA[0], lo: SEVILLA[1] }, maxD = town ? 3500 : 45000;
   const out = [];
   for (const p of P.p) {
+    if (catHit.size && !catHit.has(p.c)) continue;
+    if (!nameWords.every(w => p.s.includes(w) || p.s.includes(w + 's'))) continue;
+    if (!p.n && !catHit.size) continue;
     const d = dist(ref.la, ref.lo, p.la, p.lo); if (d > maxD) continue;
-    const nameOk = nameWords.every(w => p.s.includes(w)), catOk = !catHit.size || catHit.has(p.c) || words.filter(isCatWord).every(w => p.s.includes(w));
-    if (!nameOk || !catOk) continue;
-    if (!catHit.size && !nameWords.length) continue;
-    out.push({ p, d, score: (nameWords.length && p.s.startsWith(nameWords[0]) ? 0 : 1) + (catHit.has(p.c) ? 0 : .5) });
+    out.push({ p, d, score: nameWords.length && p.s.startsWith(nameWords[0]) ? 0 : 1 });
   }
-  out.sort((a, b) => a.score - b.score || a.d - b.d);
-  return out.slice(0, 6).map(({ p, d }) => { const cat = P.cats[p.c];
-    return { type: 'p', code: `p:${p.la.toFixed(5)},${p.lo.toFixed(5)}`, label: p.n || cat, sub: [p.n ? cat : '', town ? `${fmtDist(d)} del centro de ${NET.nucleos[town.c]?.[0] || ''}` : ''].filter(Boolean).join(' · ') || cat, ico: '📍', la: p.la, lo: p.lo }; });
+  out.sort((a, b) => (catHit.size ? 0 : a.score - b.score) || a.d - b.d);
+  const where = town ? `del centro de ${NET.nucleos[town.c]?.[0] || ''}` : pos ? 'de ti' : 'del centro de Sevilla';
+  return out.slice(0, 8).map(({ p, d }) => { const cat = P.cats[p.c];
+    return { type: 'p', code: `p:${p.la.toFixed(5)},${p.lo.toFixed(5)}`, label: p.n || cat, sub: [p.n ? cat : '', `${fmtDist(d)} ${where}`].filter(Boolean).join(' · '), ico: '📍', la: p.la, lo: p.lo }; });
 }
 async function photon(q, { la = SEVILLA[0], lo = SEVILLA[1], bbox = '-7.6,35.9,-1.6,38.8', tag = '', limit = 6 } = {}, signal) {
   const u = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=${limit}&lat=${la}&lon=${lo}&bbox=${bbox}${tag ? '&osm_tag=' + encodeURIComponent(tag) : ''}`;
@@ -261,7 +277,9 @@ async function searchAddress(q) {
     const town = townIn(q), words = town ? town.rest : norm(q);
     const tag = PLACE_TAGS.find(([re]) => re.test(words))?.[1] || '';
     const near = town ? { la: town.la, lo: town.lo, bbox: [town.lo - .04, town.la - .03, town.lo + .04, town.la + .03].map(x => x.toFixed(4)).join(',') } : {};
-    const jobs = [searchPois(q).catch(() => []), photon(q, {}, AbortSignal.any ? AbortSignal.any([sig, AbortSignal.timeout(7000)]) : sig).catch(() => [])];
+    const mineP = searchPois(q).catch(() => []), mine0 = await mineP;
+    // con suficientes sitios propios no se espera al buscador externo (a veces va lento)
+    const jobs = [mineP, mine0.length >= 5 ? Promise.resolve([]) : photon(q, {}, AbortSignal.any ? AbortSignal.any([sig, AbortSignal.timeout(3500)]) : sig).catch(() => [])];
 
     const [mine, ph] = await Promise.all(jobs);
     const res = mine.concat(ph.filter(x => !mine.some(m => dist(m.la, m.lo, x.la, x.lo) < 60)));

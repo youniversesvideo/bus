@@ -184,6 +184,7 @@
     [/^⚠️ Los horarios llevan (\d+) días sin actualizarse: puede haber cambios\. Confírmalos en las webs oficiales\.$/g, "⚠️ The timetables haven't been updated for $1 days: there may be changes. Check the official websites."],
     [/^Andando: (.+)$/g, 'On foot: $1'], [/^En bici: (.+)$/g, 'By bike: $1'],
     [/^· (\d+) líneas, (\d+) recorridos$/g, '· $1 lines, $2 routes'], [/(\d+) líneas, (\d+) recorridos/g, '$1 lines, $2 routes'],
+    [/ (\d[\d,.]* (?:k?m)) de ti$/g, ' $1 from you'], [/ (\d[\d,.]* (?:k?m)) del centro de (.+)$/g, ' $1 from the centre of $2'],
     // Fechas y días
     [/\b(dom|lun|mar|mié|jue|vie|sáb) (\d+\/\d+)/g, (_, d, n) => WD[d] + ' ' + n],
     [/\((lunes|martes|miércoles|jueves|viernes|sábado|domingo|festivo)\)/g, (_, d) => '(' + WDL[d] + ')'],
