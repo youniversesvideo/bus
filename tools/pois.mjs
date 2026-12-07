@@ -15,9 +15,11 @@ const CATS = [
   ['shop', 'supermarket', 'Supermercado'], ['shop', 'mall', 'Centro comercial'], ['tourism', 'museum', 'Museo'],
   ['tourism', 'attraction', 'Monumento'], ['tourism', 'hotel', 'Hotel'], ['landuse', 'cemetery', 'Cementerio'], ['railway', 'station', 'Estación'],
   ['building', 'university', 'Universidad'], ['building', 'school', 'Colegio'], ['building', 'college', 'Instituto'], ['amenity', 'kindergarten', 'Guardería'], ['amenity', 'language_school', 'Academia'], ['amenity', 'music_school', 'Conservatorio'],
+  ['healthcare', 'centre', 'Centro de salud'], ['healthcare', 'hospital', 'Hospital'], ['amenity', 'fire_station', 'Bomberos'], ['amenity', 'social_facility', 'Servicios sociales'],
+  ['office', 'government', 'Oficina pública'], ['office', 'employment_agency', 'Oficina de empleo'], ['amenity', 'bank', 'Banco'], ['amenity', 'fuel', 'Gasolinera'], ['amenity', 'dentist', 'Dentista'],
   ['building', 'church', 'Iglesia'], ['building', 'chapel', 'Iglesia'], ['building', 'cathedral', 'Iglesia'], ['historic', 'church', 'Iglesia']
 ];
-const NEED_NAME = new Set(['park', 'attraction', 'hotel', 'station', 'stadium', 'sports_centre', 'university', 'school', 'college', 'language_school']);
+const NEED_NAME = new Set(['park', 'attraction', 'hotel', 'station', 'stadium', 'sports_centre', 'university', 'school', 'college', 'language_school', 'government', 'employment_agency', 'bank', 'fuel', 'dentist', 'social_facility']);
 const byKey = new Map(CATS.map(([k, v], i) => [k + '=' + v, i]));
 const group = {};
 for (const [k, v] of CATS) (group[k] ||= []).push(v);
