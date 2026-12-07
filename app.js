@@ -210,10 +210,15 @@ function townIn(q) {
   if (!NUCN) { NUCN = []; const acc = new Map();
     NET.stops.forEach((st, i) => { const c = String(st[4]); if (!acc.has(c)) acc.set(c, [0, 0, 0]); const a = acc.get(c); a[0] += NET.lat[i]; a[1] += NET.lon[i]; a[2]++; });
     for (const [c, v] of Object.entries(NET.nucleos || {})) { const a = acc.get(c); if (!a) continue; const nm = norm(String(v[0]).replace(/\s*\(.*\)\s*$/, '')); if (nm.length < 4) continue;
-      NUCN.push({ c, nm, la: CENTROS[c]?.[0] ?? a[0] / a[2], lo: CENTROS[c]?.[1] ?? a[1] / a[2] }); }
+      NUCN.push({ c, nm, n: a[2], short: nm.split(' ')[0], la: CENTROS[c]?.[0] ?? a[0] / a[2], lo: CENTROS[c]?.[1] ?? a[1] / a[2] }); }
     NUCN.sort((a, b) => b.nm.length - a.nm.length); }
   const nq = ' ' + norm(q) + ' ';
   for (const t of NUCN) if (nq.includes(' ' + t.nm + ' ')) return { ...t, rest: nq.replace(' ' + t.nm + ' ', ' ').replace(/\s+(de|del|en|la|el)\s*$/, ' ').trim() };
+  // nombre corto («mairena», «castilleja»…): el pueblo con más paradas que empiece así
+  const GEN = new Set(['san', 'santa', 'santo', 'la', 'el', 'los', 'las', 'urb', 'urb.', 'barriada', 'bda', 'villa', 'puebla', 'nueva', 'cerro', 'torre', 'centro', 'parque', 'mercado', 'hospital', 'estacion', 'colegio']);
+  let best = null;
+  for (const t of NUCN) if (t.short.length >= 5 && !GEN.has(t.short) && nq.includes(' ' + t.short + ' ') && (!best || t.n > best.n)) best = t;
+  if (best) return { ...best, rest: nq.replace(' ' + best.short + ' ', ' ').replace(/\s+(de|del|en|la|el)\s*$/, ' ').trim() };
   return null;
 }
 // Sitios de interés (OpenStreetMap, se actualizan cada noche)
