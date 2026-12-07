@@ -226,6 +226,10 @@ const CAT_WORDS = { 'Iglesia': ['iglesia', 'parroquia', 'capilla', 'ermita', 'te
   'Hospital': ['hospital'], 'Centro de salud': ['centro de salud', 'ambulatorio', 'consultorio', 'medico', 'clinica'], 'Farmacia': ['farmacia'], 'Ayuntamiento': ['ayuntamiento', 'ayto'],
   'Colegio': ['colegio', 'cole', 'escuela', 'ceip', 'primaria', 'concertado'], 'Universidad': ['universidad', 'facultad', 'escuela tecnica', 'etsi', 'campus', 'uni', 'universitario'], 'Instituto': ['instituto', 'ies', 'i e s', 'secundaria', 'bachillerato', 'formacion profesional', 'fp'], 'Bomberos': ['bomberos', 'parque de bomberos'], 'Servicios sociales': ['servicios sociales', 'residencia', 'residencia de mayores', 'centro de dia', 'albergue'],
   'Oficina pública': ['oficina publica', 'organismo publico', 'administracion', 'oficina'], 'Oficina de empleo': ['oficina de empleo', 'empleo'], 'Banco': ['banco', 'cajero'], 'Gasolinera': ['gasolinera'], 'Dentista': ['dentista', 'clinica dental'],
+  'Mirador': ['mirador', 'vistas', 'vista panoramica'], 'Merendero': ['merendero', 'zona de picnic', 'picnic', 'area recreativa'], 'Espacio natural': ['espacio natural', 'reserva natural', 'paraje', 'naturaleza', 'dehesa', 'pinar', 'parque natural'],
+  'Jardín': ['jardin', 'jardines'], 'Castillo': ['castillo', 'fortaleza'], 'Yacimiento': ['yacimiento', 'ruinas', 'restos romanos'], 'Zoo': ['zoo', 'zoologico'], 'Parque temático': ['parque tematico', 'parque de atracciones'],
+  'Camping': ['camping'], 'Parque infantil': ['parque infantil', 'columpios'], 'Información turística': ['informacion turistica', 'oficina de turismo', 'turismo'],
+  'Ruta en bici': ['ruta en bici', 'ruta bici', 'rutas en bici', 'carril bici', 'via verde', 'ruta verde', 'cicloturismo', 'bici', 'ciclista'], 'Sendero': ['sendero', 'senderismo', 'ruta a pie', 'ruta de senderismo', 'caminar', 'ruta para caminar', 'camino natural'],
   'Guardería': ['guarderia', 'escuela infantil', 'infantil'], 'Academia': ['academia', 'escuela de idiomas', 'idiomas'], 'Conservatorio': ['conservatorio', 'escuela de musica'], 'Biblioteca': ['biblioteca'],
   'Policía': ['policia', 'guardia civil', 'comisaria'], 'Correos': ['correos', 'oficina de correos'], 'Teatro': ['teatro'], 'Cine': ['cine'], 'Juzgado': ['juzgado'],
   'Centro cívico': ['centro civico'], 'Estación de autobuses': ['estacion de autobuses'], 'Polideportivo': ['polideportivo', 'piscina', 'pabellon'], 'Estadio': ['estadio', 'campo de futbol'],
@@ -242,15 +246,15 @@ function loadPois() { return POIS ||= fetch(DATA + 'pois.json').then(r => r.ok ?
   const cats = d.cats.slice(), ix = n => { let i = cats.indexOf(n); if (i < 0) { cats.push(n); i = cats.length - 1; } return i; };
   const iC = ix('Colegio'), iI = ix('Instituto'), iU = ix('Universidad');
   // En OpenStreetMap los institutos y algunas facultades están como «colegio»: se reclasifican por el nombre
-  return { cats, p: d.p.map(([n, c, la, lo]) => { if (c === iC || c === iI) { if (/\b(I\.?\s?E\.?\s?S\.?|Instituto|Educaci[oó]n Secundaria|Bachillerato|Formaci[oó]n Profesional|C\.?I\.?F\.?P)\b/i.test(n)) c = iI; else if (/\b(Facultad|Universidad|Escuela T[eé]cnica|E\.?T\.?S\.?I|Campus)\b/i.test(n)) c = iU; }
-    return { n, c, la: la / 1e5, lo: lo / 1e5, s: norm(n) }; }) }; }).catch(() => (POIS = null)); }
+  return { cats, p: d.p.map(([n, c, la, lo, ri, km]) => { if (c === iC || c === iI) { if (/\b(I\.?\s?E\.?\s?S\.?|Instituto|Educaci[oó]n Secundaria|Bachillerato|Formaci[oó]n Profesional|C\.?I\.?F\.?P)\b/i.test(n)) c = iI; else if (/\b(Facultad|Universidad|Escuela T[eé]cnica|E\.?T\.?S\.?I|Campus)\b/i.test(n)) c = iU; }
+    return { n, c, la: la / 1e5, lo: lo / 1e5, s: norm(n), ri, km }; }) }; }).catch(() => (POIS = null)); }
 // posición reciente sin esperar (solo si ya hay permiso)
 async function quickPos() {
   if (lastPos && Date.now() - lastPos.t < 600000) return lastPos;
   if (!(await geoGranted().catch(() => false))) return null;
   return new Promise(res => navigator.geolocation.getCurrentPosition(p => res(lastPos = { la: p.coords.latitude, lo: p.coords.longitude, t: Date.now() }), () => res(null), { maximumAge: 600000, timeout: 1500 }));
 }
-async function searchPois(q) {
+async function searchPois(q, { limit = 8 } = {}) {
   const P = await loadPois(); if (!P) return [];
   const town = townIn(q);
   let text = ' ' + (town ? town.rest : norm(q)).split(' ').map(sing).join(' ') + ' ';
@@ -279,8 +283,10 @@ async function searchPois(q) {
   // por tipo: primero los que llevan el tipo en el nombre, y dentro, por cercanía
   out.sort((a, b) => (catHit.size ? (a.score >= 2) - (b.score >= 2) : a.score - b.score) || a.d - b.d);
   const where = town ? `del centro de ${NET.nucleos[town.c]?.[0] || ''}` : pos ? 'de ti' : 'del centro de Sevilla';
-  return out.slice(0, 8).map(({ p, d }) => { const cat = P.cats[p.c];
-    return { type: 'p', code: `p:${p.la.toFixed(5)},${p.lo.toFixed(5)}`, label: p.n || cat, sub: [p.n ? cat : '', `${fmtDist(d)} ${where}`].filter(Boolean).join(' · '), ico: '📍', la: p.la, lo: p.lo }; });
+  const res = out.slice(0, limit).map(({ p, d }) => { const cat = P.cats[p.c], isR = p.ri != null;
+    return { type: 'p', code: `p:${p.la.toFixed(5)},${p.lo.toFixed(5)}`, label: p.n || cat, sub: [p.n ? cat : '', isR && p.km ? `${String(p.km).replace('.', ',')} km` : '', `${isR ? 'empieza a ' : ''}${fmtDist(d)} ${where}`].filter(Boolean).join(' · '), ico: isR ? (cat === 'Ruta en bici' ? '🚲' : '🥾') : '📍', la: p.la, lo: p.lo, ri: p.ri, km: p.km, cat }; });
+  res.cat = catNames.size ? [...catNames].join(', ') : ''; res.total = out.length;
+  return res;
 }
 async function photon(q, { la = SEVILLA[0], lo = SEVILLA[1], bbox = '-7.6,35.9,-1.6,38.8', tag = '', limit = 6 } = {}, signal) {
   const u = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=${limit}&lat=${la}&lon=${lo}&bbox=${bbox}${tag ? '&osm_tag=' + encodeURIComponent(tag) : ''}`;
@@ -307,10 +313,11 @@ async function searchAddress(q) {
     const wantPark = /parking|aparcamiento/.test(norm(q)), seen = new Set();
     let out = res.filter(x => (wantPark || !/parking|aparcamiento/i.test(x.label) && x.k !== 'amenity:parking') && !seen.has(x.label + '|' + x.code.slice(0, 9)) && seen.add(x.label + '|' + x.code.slice(0, 9)));
     if (town) out = out.filter(x => dist(x.la, x.lo, town.la, town.lo) < 6000);
+    out = out.slice(0, 6); out.cat = mine.cat; return out;
     return out.slice(0, 6);
   } catch { return []; }
 }
-function autocomplete(input, onPick, { withAddress = true } = {}) {
+function autocomplete(input, onPick, { withAddress = true, mapAll = false } = {}) {
   const box = document.createElement('div'); box.className = 'ac-list'; box.hidden = true; input.parentElement.appendChild(box);
   let items = [], addr = [], idx = -1, timer = null;
   const all = () => items.concat(addr);
@@ -319,6 +326,7 @@ function autocomplete(input, onPick, { withAddress = true } = {}) {
     const L = all(); let h = '', i = 0;
     const sec = (t, arr) => { if (arr.length) { h += `<div class="ac-sec">${t}</div>`; arr.forEach(it => h += row(it, i++)); } };
     sec('Localidades', items.filter(x => x.type === 'n')); sec('Paradas y estaciones', items.filter(x => x.type === 's')); sec('Direcciones y lugares', addr);
+    if (mapAll && addr.cat) h += `<a class="ac-item ac-map" href="#/mapa?${qs({ s: input.value })}">🗺️ <b>Ver todos en el mapa</b> <span class="muted small">(${esc(addr.cat.toLowerCase())})</span></a>`;
     box.innerHTML = h; box.hidden = !L.length;
   };
   const pick = it => { input.value = it.label; items = []; addr = []; box.hidden = true; onPick(it); };
@@ -333,7 +341,7 @@ function autocomplete(input, onPick, { withAddress = true } = {}) {
     else if (e.key === 'Enter') { e.preventDefault(); if (L.length) pick(L[Math.max(0, idx)]); }
     else if (e.key === 'Escape') box.hidden = true;
   });
-  box.addEventListener('mousedown', e => { e.preventDefault(); const b = e.target.closest('.ac-item'); if (b) pick(all()[+b.dataset.i]); });
+  box.addEventListener('mousedown', e => { e.preventDefault(); const m = e.target.closest('.ac-map'); if (m) { location.hash = m.getAttribute('href'); return; } const b = e.target.closest('.ac-item'); if (b) pick(all()[+b.dataset.i]); });
   input.addEventListener('blur', () => setTimeout(() => box.hidden = true, 200));
 }
 function locate() {
@@ -567,7 +575,7 @@ async function viewRuta(q, rid) {
     <button class="btn pri block" style="margin-top:10px">Cómo llegar</button>
   </form>
   <div id="res"></div>`;
-  autocomplete($('#o'), it => O = it); autocomplete($('#d'), it => D = it); autocomplete($('#v'), it => V = it);
+  autocomplete($('#o'), it => O = it); autocomplete($('#d'), it => D = it, { mapAll: true }); autocomplete($('#v'), it => V = it);
   let curMode = mode;
   const syncMode = () => { $('#h').hidden = curMode === 'sin'; $('#fe').style.flex = curMode === 'sin' ? '1' : ''; };
   $$('[data-mo]').forEach(b => b.onclick = () => { curMode = b.dataset.mo; $$('[data-mo]').forEach(x => x.classList.toggle('on', x === b)); syncMode(); });
@@ -1340,14 +1348,52 @@ async function viewMapa(q, rid) {
       L.marker([NET.lat[i], NET.lon[i]], { icon: L.divIcon({ className: '', html: `<div class="nearpin" style="background:${MODE[m].color}">${n + 1}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] }) }).addTo(nearLayer)
         .bindPopup(`<b>${n + 1}. ${esc(stopName(i))}</b><br>${esc(stopModes(i).map(x => MODE[x].label).join(' · '))}<br>${fmtDist(d)} · ~${Router.walkMin(d)} min andando<br><a href="#/parada/${esc(NET.stops[i][0])}">Próximas salidas ›</a>`); });
     
-    $('#lninfo').innerHTML = `<div class="maphint nearlist"><div class="row" style="gap:8px;align-items:center"><b class="grow">Paradas más cercanas a ${esc(name)}</b><button class="btn sm nearx" id="nearx" type="button" aria-label="Cerrar">✕</button></div><div class="list">${list.map(([i, d], n) => `<a class="li" href="#/parada/${esc(NET.stops[i][0])}"><span class="nearnum" style="background:${MODE[stopModes(i)[0] || 'bus'].color}">${n + 1}</span><span class="grow"><span class="title">${esc(stopName(i))}</span><span class="sub">${esc(stopModes(i).map(x => MODE[x].short).join(' · '))} · ${fmtDist(d)} · ~${Router.walkMin(d)} min andando</span></span><span class="chev">›</span></a>`).join('')}</div></div>`;
+    $('#lninfo').innerHTML = `<div class="maphint nearlist"><div class="row" style="gap:8px;align-items:center"><b class="grow">Paradas más cercanas a ${esc(name)}</b><a class="btn sm pri" href="#/ruta?${qs({ d: code, dl: name })}">Cómo llegar ›</a><button class="btn sm nearx" id="nearx" type="button" aria-label="Cerrar">✕</button></div><div class="list">${list.map(([i, d], n) => `<a class="li" href="#/parada/${esc(NET.stops[i][0])}"><span class="nearnum" style="background:${MODE[stopModes(i)[0] || 'bus'].color}">${n + 1}</span><span class="grow"><span class="title">${esc(stopName(i))}</span><span class="sub">${esc(stopModes(i).map(x => MODE[x].short).join(' · '))} · ${fmtDist(d)} · ~${Router.walkMin(d)} min andando</span></span><span class="chev">›</span></a>`).join('')}</div></div>`;
     const ph = ($('.nearlist')?.offsetHeight || 200) + 20;
     map.fitBounds(L.latLngBounds([[la, lo], ...list.slice(0, 6).map(([i]) => [NET.lat[i], NET.lon[i]])]), { paddingTopLeft: [30, 30], paddingBottomRight: [60, ph], maxZoom: 17 });
     $('#nearx').onclick = () => { nearLayer.clearLayers(); $('#msq').value = ''; history.replaceState(null, '', '#/mapa'); drawStops(); };
   };
-  autocomplete($('#msq'), it => { picked = it; showNear(it.code, it.label); });
+  // Todos los sitios de un tipo (centros de salud, miradores…) en el mapa
+  let RUTAS = null; const loadRutas = () => RUTAS ||= fetch(DATA + 'rutas.json').then(r => r.ok ? r.json() : { r: [] }).catch(() => ({ r: [] }));
+  const go = it => '#/ruta?' + qs({ d: it.code, dl: it.label });
+  const pin = (n, col) => L.divIcon({ className: '', html: `<div class="nearpin" style="background:${col}">${n}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] });
+  const closePanel = () => { nearLayer.clearLayers(); $('#msq').value = ''; history.replaceState(null, '', '#/mapa'); $('#lninfo').innerHTML = ''; drawStops(); };
+  const showMany = (list, title) => {
+    current = ''; $('#ln').value = ''; $('#lnlbl').textContent = valLabel(''); lineLayer.clearLayers(); nearLayer.clearLayers();
+    history.replaceState(null, '', '#/mapa?' + qs({ s: title }));
+    const mk = [];
+    list.forEach((it, k) => { const m = L.marker([it.la, it.lo], { icon: pin(k + 1, it.ri != null ? (it.ico === '🚲' ? '#1a73e8' : '#0b7a55') : '#c2185b') }).addTo(nearLayer)
+      .bindPopup(`<b>${k + 1}. ${esc(it.label)}</b><br><span class="small">${esc(it.sub)}</span><br><a href="${go(it)}">Cómo llegar ›</a>${it.ri != null ? ` · <a href="#" data-ruta="${k}">Ver ruta</a>` : ''}`); mk.push(m); });
+    $('#lninfo').innerHTML = `<div class="maphint nearlist"><div class="row" style="gap:8px;align-items:center"><b class="grow">${list.length} resultados: ${esc(title)}</b><button class="btn sm nearx" id="nearx" type="button" aria-label="Cerrar">✕</button></div><div class="list">${list.map((it, k) => `<div class="li manyrow" data-k="${k}"><span class="nearnum" style="background:${it.ri != null ? (it.ico === '🚲' ? '#1a73e8' : '#0b7a55') : '#c2185b'}">${k + 1}</span><span class="grow"><span class="title">${esc(it.label)}</span><span class="sub">${esc(it.sub)}</span></span><a class="btn sm" href="${go(it)}">Cómo llegar ›</a></div>`).join('')}</div></div>`;
+    $('#nearx').onclick = closePanel;
+    $$('.manyrow').forEach(r => r.onclick = e => { if (e.target.closest('a')) return; const it = list[+r.dataset.k]; if (it.ri != null) return showRuta(it); map.setView([it.la, it.lo], 16); mk[+r.dataset.k].openPopup(); });
+    map.on('popupopen', ev => { const a = ev.popup.getElement()?.querySelector('[data-ruta]'); if (a) a.onclick = e2 => { e2.preventDefault(); showRuta(list[+a.dataset.ruta]); }; });
+    const ph = ($('.nearlist')?.offsetHeight || 200) + 20;
+    map.fitBounds(L.latLngBounds(list.slice(0, 20).map(it => [it.la, it.lo])), { paddingTopLeft: [30, 30], paddingBottomRight: [60, ph], maxZoom: 16 });
+  };
+  // Ruta verde (bici o senderismo) dibujada en el mapa
+  const showRuta = async it => {
+    const R = (await loadRutas()).r?.[it.ri]; if (!R) return showNear(it.code, it.label);
+    current = ''; $('#ln').value = ''; $('#lnlbl').textContent = valLabel(''); lineLayer.clearLayers(); nearLayer.clearLayers();
+    const col = R.k === 'bici' ? '#1a73e8' : '#0b7a55', pts = [];
+    R.s.forEach(seg => { const l = seg.map(([a, b]) => [a / 1e5, b / 1e5]); pts.push(...l); L.polyline(l, { color: col, weight: 5, opacity: .9 }).addTo(nearLayer); });
+    const st = R.s[0][0].map(x => x / 1e5);
+    L.marker(st, { icon: pin('▶', col) }).addTo(nearLayer).bindPopup(`<b>Inicio</b><br><a href="${go({ code: `p:${st[0].toFixed(5)},${st[1].toFixed(5)}`, label: 'Inicio: ' + R.n })}">Cómo llegar ›</a>`);
+    const stops = nearestStops(st[0], st[1], 4).filter(([, d]) => d < 1500);
+    const kmTxt = String(R.km).replace('.', ',');
+    $('#lninfo').innerHTML = `<div class="maphint nearlist"><div class="row" style="gap:8px;align-items:center"><span class="grow"><b>${R.k === 'bici' ? '🚲' : '🥾'} ${esc(R.n)}</b><br><span class="small muted">${R.k === 'bici' ? 'Ruta en bici' : 'Sendero'} · ${kmTxt} km en el mapa</span></span><button class="btn sm nearx" id="nearx" type="button" aria-label="Cerrar">✕</button></div>
+      <div class="row" style="gap:6px;margin:8px 0;flex-wrap:wrap"><a class="btn sm pri" href="${go({ code: `p:${st[0].toFixed(5)},${st[1].toFixed(5)}`, label: 'Inicio: ' + R.n })}">Cómo llegar al inicio ›</a><a class="btn sm" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${st[0]},${st[1]}&travelmode=${R.k === 'bici' ? 'bicycling' : 'walking'}">Google Maps ↗</a></div>
+      ${stops.length ? `<div class="small muted">Paradas cerca del inicio:</div><div class="list">${stops.map(([i, d]) => `<a class="li" href="#/parada/${esc(NET.stops[i][0])}"><span class="grow"><span class="title">${esc(stopName(i))}</span><span class="sub">${esc(stopModes(i).map(x => MODE[x].short).join(' · '))} · ${fmtDist(d)}</span></span><span class="chev">›</span></a>`).join('')}</div>` : ''}</div>`;
+    $('#nearx').onclick = closePanel;
+    history.replaceState(null, '', '#/mapa?' + qs({ r: it.ri, rl: R.n }));
+    const ph = ($('.nearlist')?.offsetHeight || 200) + 20;
+    map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [30, 30], paddingBottomRight: [60, ph], maxZoom: 16 });
+  };
+  autocomplete($('#msq'), it => { picked = it; if (!it) return; it.ri != null ? showRuta(it) : showNear(it.code, it.label); });
   $('#msf').onsubmit = async e => { e.preventDefault(); $('#msq').blur(); const v = $('#msq').value.trim(); if (!v) return;
-    if (picked && picked.label === v) return showNear(picked.code, picked.label);
+    if (picked && picked.label === v) return picked.ri != null ? showRuta(picked) : showNear(picked.code, picked.label);
+    const many = await searchPois(v, { limit: 40 }).catch(() => []);
+    if (many.cat && many.length > 1) return showMany(many, v);
     const it = searchLocal(v)[0] || (await searchAddress(v))[0]; if (it) { picked = it; showNear(it.code, it.label); } else $('#lninfo').innerHTML = '<div class="maphint note">No encuentro ese sitio. Prueba a escribirlo de otra forma.</div>'; };
   const loc = L.control({ position: 'topright' }); loc.onAdd = () => { const d = L.DomUtil.create('button', 'maploc'); d.textContent = '📍'; d.title = 'Mi ubicación'; d.onclick = async ev => { ev.stopPropagation(); try { const c = await locate(); map.setView([c.latitude, c.longitude], 16); L.circleMarker([c.latitude, c.longitude], { radius: 8, color: '#fff', weight: 3, fillColor: '#1a73e8', fillOpacity: 1 }).addTo(map); } catch (er) { toast(er.message); } }; return d; }; loc.addTo(map);
   // Capa de Sevici (bicis públicas) con bicis y huecos libres
@@ -1364,6 +1410,7 @@ async function viewMapa(q, rid) {
   if (q.l) { $('#ln').value = q.l; $('#lnlbl').textContent = valLabel(q.l); showLine(q.l); } else drawStops();
   if (!q.l && q.c) showNear(q.c, q.cl || '');
   else if (!q.l && q.s) $('#msf').requestSubmit();
+  else if (!q.l && q.r != null) showRuta({ ri: +q.r, label: q.rl || '', code: '' });
 }
 
 /* ================== Vista: Parada (próximas salidas de todos los operadores) ================== */

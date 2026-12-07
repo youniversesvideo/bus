@@ -117,7 +117,8 @@
     'Saltar al contenido': 'Skip to content', 'Inicio (recargar)': 'Home (reload)', 'Ver estaciones de Sevici': 'Show Sevici stations', 'Fuera de servicio': 'Out of service',
     'Datos en tiempo real de CityBikes': 'Real-time data from CityBikes', 'No se pudieron cargar las estaciones de Sevici': 'Could not load the Sevici stations',
     '⏱️ El tiempo real de TUSSAM (lo que marcan los paneles de las paradas) solo está en su app oficial, AppTUSSAM: no lo publican en abierto.': "⏱️ TUSSAM's real-time times (what the stop displays show) are only in their official app, AppTUSSAM: they don't publish them openly.",
-    'Secciones': 'Sections', '¿No hay autobuses o tienes que esperar demasiado?': 'No buses, or too long a wait?',
+    'Secciones': 'Sections', 'Ver todos en el mapa': 'See all on the map', 'Cómo llegar ›': 'Directions ›', 'Cómo llegar al inicio ›': 'Directions to the start ›', 'Paradas cerca del inicio:': 'Stops near the start:',
+    'Inicio': 'Start', 'Ver ruta': 'See route', 'Google Maps ↗': 'Google Maps ↗', '¿No hay autobuses o tienes que esperar demasiado?': 'No buses, or too long a wait?',
     'El próximo sale dentro de 1 hora o más. ¿Quieres pedir un taxi?': 'The next one leaves in 1 hour or more. Do you want to call a taxi?', '¿Quieres ver cómo llegar andando o en bici?': 'Do you want to see how to get there on foot or by bike?', 'Tiempos aproximados; Google Maps te da el camino exacto.': 'Approximate times; Google Maps gives you the exact way.',
     'No encuentro transporte público para este viaje. ¿Quieres pedir un taxi?': "I can't find public transport for this trip. Do you want to call a taxi?", 'Hoy ya no queda transporte público para este viaje. ¿Quieres pedir un taxi?': 'No more public transport today for this trip. Do you want to call a taxi?',
     'En los pueblos suele haber también parada de taxi junto al ayuntamiento.': 'In towns there is usually also a taxi rank next to the town hall.', '💶 Precio aproximado: suma de cada tramo con las tarifas oficiales del Consorcio por saltos de zona. Con la tarjeta, los transbordos pueden salir más baratos.': '💶 Approximate price: sum of each leg using the official Consorcio fares by zone hops. With the card, transfers may be cheaper.',
@@ -185,6 +186,8 @@
     [/^Andando: (.+)$/g, 'On foot: $1'], [/^En bici: (.+)$/g, 'By bike: $1'],
     [/^· (\d+) líneas, (\d+) recorridos$/g, '· $1 lines, $2 routes'], [/(\d+) líneas, (\d+) recorridos/g, '$1 lines, $2 routes'],
     [/ (\d[\d,.]* (?:k?m)) de ti$/g, ' $1 from you'], [/ (\d[\d,.]* (?:k?m)) del centro de (.+)$/g, ' $1 from the centre of $2'],
+    [/^(\d+) resultados: (.+)$/g, '$1 results: $2'], [/^Ruta en bici · (.+) km en el mapa$/g, 'Cycling route · $1 km on the map'], [/^Sendero · (.+) km en el mapa$/g, 'Walking trail · $1 km on the map'],
+    [/ · empieza a /g, ' · starts '], [/^Ruta en bici$/g, 'Cycling route'], [/^Sendero$/g, 'Walking trail'],
     // Fechas y días
     [/\b(dom|lun|mar|mié|jue|vie|sáb) (\d+\/\d+)/g, (_, d, n) => WD[d] + ' ' + n],
     [/\((lunes|martes|miércoles|jueves|viernes|sábado|domingo|festivo)\)/g, (_, d) => '(' + WDL[d] + ')'],
