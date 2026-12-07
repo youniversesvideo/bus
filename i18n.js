@@ -183,6 +183,7 @@
     [/^Sevici: (\d+) estaciones \(rojo: con bicis, naranja: sin bicis\)$/g, 'Sevici: $1 stations (red: bikes available, orange: none)'], [/(\d+) bicis · 🅿️ (\d+) huecos/g, '$1 bikes · 🅿️ $2 free docks'],
     [/^⚠️ Los horarios llevan (\d+) días sin actualizarse: puede haber cambios\. Confírmalos en las webs oficiales\.$/g, "⚠️ The timetables haven't been updated for $1 days: there may be changes. Check the official websites."],
     [/^Andando: (.+)$/g, 'On foot: $1'], [/^En bici: (.+)$/g, 'By bike: $1'],
+    [/^· (\d+) líneas, (\d+) recorridos$/g, '· $1 lines, $2 routes'], [/(\d+) líneas, (\d+) recorridos/g, '$1 lines, $2 routes'],
     // Fechas y días
     [/\b(dom|lun|mar|mié|jue|vie|sáb) (\d+\/\d+)/g, (_, d, n) => WD[d] + ' ' + n],
     [/\((lunes|martes|miércoles|jueves|viernes|sábado|domingo|festivo)\)/g, (_, d) => '(' + WDL[d] + ')'],
