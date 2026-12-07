@@ -187,7 +187,7 @@
     [/^· (\d+) líneas, (\d+) recorridos$/g, '· $1 lines, $2 routes'], [/(\d+) líneas, (\d+) recorridos/g, '$1 lines, $2 routes'],
     [/ (\d[\d,.]* (?:k?m)) de ti$/g, ' $1 from you'], [/ (\d[\d,.]* (?:k?m)) del centro de (.+)$/g, ' $1 from the centre of $2'],
     [/^(\d+) resultados: (.+)$/g, '$1 results: $2'], [/^Ruta en bici · (.+) km en el mapa$/g, 'Cycling route · $1 km on the map'], [/^Sendero · (.+) km en el mapa$/g, 'Walking trail · $1 km on the map'],
-    [/ · empieza a /g, ' · starts '], [/^Ruta en bici$/g, 'Cycling route'], [/^Sendero$/g, 'Walking trail'],
+    [/ · empieza a /g, ' · starts '], [/^Ruta en bici$/g, 'Cycling route'], [/Vía verde \(a pie y en bici\)/g, 'Greenway (walking and cycling)'], [/^Sendero$/g, 'Walking trail'],
     // Fechas y días
     [/\b(dom|lun|mar|mié|jue|vie|sáb) (\d+\/\d+)/g, (_, d, n) => WD[d] + ' ' + n],
     [/\((lunes|martes|miércoles|jueves|viernes|sábado|domingo|festivo)\)/g, (_, d) => '(' + WDL[d] + ')'],

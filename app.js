@@ -284,8 +284,8 @@ async function searchPois(q, { limit = 8 } = {}) {
   // por tipo: primero los que llevan el tipo en el nombre, y dentro, por cercanía
   out.sort((a, b) => (catHit.size ? (a.score >= 2) - (b.score >= 2) : a.score - b.score) || a.d - b.d);
   const where = town ? `del centro de ${NET.nucleos[town.c]?.[0] || ''}` : pos ? 'de ti' : 'del centro de Sevilla';
-  const res = out.slice(0, limit).map(({ p, d }) => { const cat = P.cats[p.c], isR = p.ri != null;
-    return { type: 'p', code: `p:${p.la.toFixed(5)},${p.lo.toFixed(5)}`, label: p.n || cat, sub: [p.n ? cat : '', isR && p.km ? `${String(p.km).replace('.', ',')} km` : '', `${isR ? 'empieza a ' : ''}${fmtDist(d)} ${where}`].filter(Boolean).join(' · '), ico: isR ? (cat === 'Ruta en bici' ? '🚲' : '🥾') : '📍', la: p.la, lo: p.lo, ri: p.ri, km: p.km, cat }; });
+  const res = out.slice(0, limit).map(({ p, d }) => { const isR = p.ri != null, cat = isR && /v[ií]a verde|corredor verde/i.test(p.n) ? 'Vía verde (a pie y en bici)' : P.cats[p.c];
+    return { type: 'p', code: `p:${p.la.toFixed(5)},${p.lo.toFixed(5)}`, label: p.n || cat, sub: [p.n ? cat : '', isR && p.km ? `${String(p.km).replace('.', ',')} km` : '', `${isR ? 'empieza a ' : ''}${fmtDist(d)} ${where}`].filter(Boolean).join(' · '), ico: isR ? (cat === 'Sendero' ? '🥾' : '🚲') : '📍', la: p.la, lo: p.lo, ri: p.ri, km: p.km, cat }; });
   res.cat = catNames.size ? [...catNames].join(', ') : ''; res.total = out.length;
   return res;
 }
@@ -1382,7 +1382,7 @@ async function viewMapa(q, rid) {
     L.marker(st, { icon: pin('▶', col) }).addTo(nearLayer).bindPopup(`<b>Inicio</b><br><a href="${go({ code: `p:${st[0].toFixed(5)},${st[1].toFixed(5)}`, label: 'Inicio: ' + R.n })}">Cómo llegar ›</a>`);
     const stops = nearestStops(st[0], st[1], 4).filter(([, d]) => d < 1500);
     const kmTxt = String(R.km).replace('.', ',');
-    $('#lninfo').innerHTML = `<div class="maphint nearlist"><div class="row" style="gap:8px;align-items:center"><span class="grow"><b>${R.k === 'bici' ? '🚲' : '🥾'} ${esc(R.n)}</b><br><span class="small muted">${R.k === 'bici' ? 'Ruta en bici' : 'Sendero'} · ${kmTxt} km en el mapa</span></span><button class="btn sm nearx" id="nearx" type="button" aria-label="Cerrar">✕</button></div>
+    $('#lninfo').innerHTML = `<div class="maphint nearlist"><div class="row" style="gap:8px;align-items:center"><span class="grow"><b>${R.k === 'bici' ? '🚲' : '🥾'} ${esc(R.n)}</b><br><span class="small muted">${/v[ií]a verde|corredor verde/i.test(R.n) ? 'Vía verde (a pie y en bici)' : R.k === 'bici' ? 'Ruta en bici' : 'Sendero'} · ${kmTxt} km en el mapa</span></span><button class="btn sm nearx" id="nearx" type="button" aria-label="Cerrar">✕</button></div>
       <div class="row" style="gap:6px;margin:8px 0;flex-wrap:wrap"><a class="btn sm pri" href="${go({ code: `p:${st[0].toFixed(5)},${st[1].toFixed(5)}`, label: 'Inicio: ' + R.n })}">Cómo llegar al inicio ›</a><a class="btn sm" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${st[0]},${st[1]}&travelmode=${R.k === 'bici' ? 'bicycling' : 'walking'}">Google Maps ↗</a></div>
       ${stops.length ? `<div class="small muted">Paradas cerca del inicio:</div><div class="list">${stops.map(([i, d]) => `<a class="li" href="#/parada/${esc(NET.stops[i][0])}"><span class="grow"><span class="title">${esc(stopName(i))}</span><span class="sub">${esc(stopModes(i).map(x => MODE[x].short).join(' · '))} · ${fmtDist(d)}</span></span><span class="chev">›</span></a>`).join('')}</div>` : ''}</div>`;
     $('#nearx').onclick = closePanel;
