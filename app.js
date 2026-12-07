@@ -195,16 +195,53 @@ function searchLocal(q) {
   return nucs.concat(stops);
 }
 let geoCtl = null;
+// Tipos de sitio que se entienden aunque no se escriba el nombre exacto (p. ej. «iglesia gelves»)
+const PLACE_TAGS = [
+  [/^(iglesia|parroquia|capilla|ermita|templo)s?$/, 'amenity:place_of_worship'], [/^(mercado|mercados|abastos)$/, 'amenity:marketplace'],
+  [/^(hospital|hospitales)$/, 'amenity:hospital'], [/^(ambulatorio|centro de salud|consultorio)$/, 'amenity:clinic'], [/^farmacias?$/, 'amenity:pharmacy'],
+  [/^(ayuntamiento|ayto)$/, 'amenity:townhall'], [/^(colegio|cole|escuela)s?$/, 'amenity:school'], [/^(instituto|ies)$/, 'amenity:school'],
+  [/^(universidad|facultad)$/, 'amenity:university'], [/^(biblioteca)s?$/, 'amenity:library'], [/^(polideportivo|piscina)$/, 'leisure:sports_centre'],
+  [/^(parque)s?$/, 'leisure:park'], [/^(supermercado|super)$/, 'shop:supermarket'], [/^(policia|guardia civil)$/, 'amenity:police'],
+  [/^(correos)$/, 'amenity:post_office'], [/^(cementerio)$/, 'landuse:cemetery'], [/^(estadio|campo de futbol)$/, 'leisure:stadium']];
+// Pueblo nombrado en la búsqueda → su centro (media de sus paradas)
+let NUCN = null;
+function townIn(q) {
+  if (!NET) return null;
+  if (!NUCN) { NUCN = []; const acc = new Map();
+    NET.stops.forEach((st, i) => { const c = String(st[4]); if (!acc.has(c)) acc.set(c, [0, 0, 0]); const a = acc.get(c); a[0] += NET.lat[i]; a[1] += NET.lon[i]; a[2]++; });
+    for (const [c, v] of Object.entries(NET.nucleos || {})) { const a = acc.get(c); if (!a) continue; const nm = norm(String(v[0]).replace(/\s*\(.*\)\s*$/, '')); if (nm.length < 4) continue;
+      NUCN.push({ c, nm, la: CENTROS[c]?.[0] ?? a[0] / a[2], lo: CENTROS[c]?.[1] ?? a[1] / a[2] }); }
+    NUCN.sort((a, b) => b.nm.length - a.nm.length); }
+  const nq = ' ' + norm(q) + ' ';
+  for (const t of NUCN) if (nq.includes(' ' + t.nm + ' ')) return { ...t, rest: nq.replace(' ' + t.nm + ' ', ' ').replace(/\s+(de|del|en|la|el)\s*$/, ' ').trim() };
+  return null;
+}
+async function photon(q, { la = SEVILLA[0], lo = SEVILLA[1], bbox = '-7.6,35.9,-1.6,38.8', tag = '', limit = 6 } = {}, signal) {
+  const u = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=${limit}&lat=${la}&lon=${lo}&bbox=${bbox}${tag ? '&osm_tag=' + encodeURIComponent(tag) : ''}`;
+  const r = await fetch(u, { signal }); const j = await r.json();
+  return (j.features || []).map(f => { const p = f.properties, [lon, lat] = f.geometry.coordinates;
+    const label = [p.name || [p.street, p.housenumber].filter(Boolean).join(' ')].filter(Boolean)[0] || p.city;
+    const sub = [p.name && p.street ? p.street + (p.housenumber ? ' ' + p.housenumber : '') : '', p.city || p.county].filter(Boolean).join(', ');
+    return { type: 'p', code: `p:${lat.toFixed(5)},${lon.toFixed(5)}`, label, sub: sub || 'Dirección', ico: '📍', la: lat, lo: lon, k: p.osm_key + ':' + p.osm_value }; }).filter(x => x.label);
+}
 async function searchAddress(q) {
   if (norm(q).length < 4) return [];
-  geoCtl?.abort(); geoCtl = new AbortController();
-  const u = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=5&lat=${SEVILLA[0]}&lon=${SEVILLA[1]}&bbox=-7.6,35.9,-1.6,38.8`;
+  geoCtl?.abort(); geoCtl = new AbortController(); const sig = geoCtl.signal;
   try {
-    const r = await fetch(u, { signal: geoCtl.signal }); const j = await r.json();
-    return (j.features || []).map(f => { const p = f.properties, [lon, lat] = f.geometry.coordinates;
-      const label = [p.name || [p.street, p.housenumber].filter(Boolean).join(' ')].filter(Boolean)[0] || p.city;
-      const sub = [p.name && p.street ? p.street + (p.housenumber ? ' ' + p.housenumber : '') : '', p.city || p.county].filter(Boolean).join(', ');
-      return { type: 'p', code: `p:${lat.toFixed(5)},${lon.toFixed(5)}`, label, sub: sub || 'Dirección', ico: '📍' }; }).filter(x => x.label);
+    const town = townIn(q), words = town ? town.rest : norm(q);
+    const tag = PLACE_TAGS.find(([re]) => re.test(words))?.[1] || '';
+    const near = town ? { la: town.la, lo: town.lo, bbox: [town.lo - .04, town.la - .03, town.lo + .04, town.la + .03].map(x => x.toFixed(4)).join(',') } : {};
+    const jobs = [photon(q, {}, sig)];
+    if (town && words) jobs.push(photon(tag ? (words.split(' ')[0]) : words, { ...near, tag }, sig).catch(() => []));
+    if (town && tag) jobs.push(photon(town.nm, { ...near, tag, limit: 8 }, sig).catch(() => []));
+    if (!town && tag) jobs.push(photon(words, { tag }, sig).catch(() => []));
+    const res = (await Promise.all(jobs)).flat();
+    // quitar aparcamientos si no se buscan, repetidos y, si hay pueblo, ordenar por cercanía a él
+    const wantPark = /parking|aparcamiento/.test(norm(q)), seen = new Set();
+    let out = res.filter(x => (wantPark || !/parking|aparcamiento/i.test(x.label) && x.k !== 'amenity:parking') && !seen.has(x.label + '|' + x.code.slice(0, 9)) && seen.add(x.label + '|' + x.code.slice(0, 9)));
+    if (town) out = out.map(x => ({ x, d: dist(x.la, x.lo, town.la, town.lo) })).sort((a, b) => a.d - b.d).filter(o => o.d < 6000).map(o => o.x);
+    if (tag) out.sort((a, b) => (b.k === tag) - (a.k === tag));
+    return out.slice(0, 6);
   } catch { return []; }
 }
 function autocomplete(input, onPick, { withAddress = true } = {}) {
