@@ -1,0 +1,207 @@
+/* Ruta Verde · ESP/ENG
+   La app se escribe en español; en modo inglés esta capa traduce lo que se pinta en pantalla
+   (textos, placeholder, title, aria-label y el título de la pestaña). Nombres de paradas y líneas no se tocan. */
+(function () {
+  let LANG = 'es';
+  try { LANG = localStorage.getItem('rv-lang') === 'en' ? 'en' : 'es'; } catch { }
+  window.LANG = LANG;
+  document.documentElement.lang = LANG;
+
+  const EXACT = {
+    // Navegación y cabecera
+    'Ruta': 'Route', 'Líneas': 'Lines', 'Mapa': 'Map', 'Paradas': 'Stops', 'Más': 'More', 'no oficial': 'unofficial',
+    'Volver': 'Back', 'Parada': 'Stop', 'Estación': 'Station', 'Ruta combinada': 'Combined route', 'Buses directos': 'Direct buses',
+    'Paradas y estaciones': 'Stops and stations', 'Favoritos': 'Favourites', 'Más información': 'More information',
+    // Formulario de ruta
+    '¿A dónde quieres ir?': 'Where do you want to go?', 'Tu ruta en transporte público por Sevilla y su área 🌿': 'Your public transport route around Seville and its area 🌿',
+    'Desde': 'From', 'Hasta': 'To', 'Destino': 'Destination', 'Origen': 'Origin', 'A/desde la parada': 'To/from the stop',
+    '🚶 Andando': '🚶 Walking', '🚲 En bici': '🚲 By bike', '＋ Añadir una parada intermedia': '＋ Add a stop on the way',
+    'Salir a las': 'Leave at', 'Llegar antes de': 'Arrive by', 'Sin hora': 'Any time', 'Cómo llegar': 'Get directions',
+    'Hoy': 'Today', 'Mañana': 'Tomorrow', 'Mi ubicación': 'My location', '📍 Mi ubicación': '📍 My location',
+    'Buscando tu ubicación…': 'Finding your location…', 'Tiempo en la parada intermedia': 'Time at the stop on the way',
+    'Parada / punto de paso': 'Stop / waypoint', 'Sin parar': 'No stop', 'Solo pasar': 'Just pass through',
+    'Escribe el sitio al que vas: un hospital, una universidad, una calle, una parada o un pueblo. Por defecto sales desde tu ubicación, pero puedes cambiarlo. Te propongo rutas combinando buses del Consorcio, TUSSAM, Metro y Cercanías, con transbordos, tramos a pie y mapa.':
+      'Type where you are going: a hospital, a university, a street, a stop or a town. By default you leave from your location, but you can change it. I suggest routes combining Consorcio buses, TUSSAM, Metro and Cercanías trains, with transfers, walking sections and a map.',
+    '¿Cómo funciona?': 'How does it work?', 'Rutas recientes': 'Recent routes', 'Destinos recientes': 'Recent destinations', 'Ejemplos': 'Examples',
+    'Elige el destino de la lista': 'Choose the destination from the list', 'Escribe a dónde quieres ir': 'Type where you want to go',
+    'Elige desde dónde sales': 'Choose where you are leaving from', 'Elige la parada intermedia de la lista': 'Choose the stop on the way from the list',
+    // Resultados
+    'Fuera de horario.': 'No service.', 'Fuera de horario:': 'No service:', '‹ Antes': '‹ Earlier', 'Más tarde ›': 'Later ›', 'Compartir': 'Share',
+    '⬇︎ PDF': '⬇︎ PDF', 'Llegada': 'Arrival', 'Bájate aquí': 'Get off here', 'Directo': 'Direct', 'Directo en bici': 'Straight there by bike', 'Directo andando': 'Straight there on foot',
+    'Andando': 'Walking', 'abrir en Google Maps ↗': 'open in Google Maps ↗', 'ver en Google Maps ↗': 'see in Google Maps ↗', 'ruta en bici (Google Maps) ↗': 'cycling route (Google Maps) ↗', 'ruta a pie ↗': 'walking route ↗',
+    '¿Muy tarde o sin opciones?': 'Too late or no options?', 'Buscando…': 'Searching…',
+    'Busco paradas más lejanas: a veces el metro o el tren te deja a un paseo o a unos minutos en bici (p. ej. de San Juan o Mairena a Gelves).': 'Looking at stops further away: sometimes the metro or train leaves you a short walk or bike ride away (e.g. from San Juan or Mairena to Gelves).',
+    'Tampoco hay nada mejor con paradas más lejanas.': 'Nothing better with stops further away either.',
+    'Últimos que han salido hoy': 'Last ones that left today', 'Próximos hoy': 'Next today', 'Primeros de mañana': 'First ones tomorrow',
+    'No hay más salidas ese día': 'No more departures that day', 'No hay salidas antes': 'No earlier departures',
+    'No reconozco el origen, el destino o la parada intermedia. Vuelve a elegirlos de la lista.': "I don't recognise the origin, destination or stop on the way. Choose them again from the list.",
+    'Horario programado: puede que aún no haya pasado': 'Scheduled time: it may not have passed yet',
+    // Taxi y otras zonas
+    'Pide un taxi': 'Call a taxi', 'Taxi': 'Taxi', '🚕 Sin transporte público: pide un taxi': '🚕 No public transport: call a taxi', '🚕 ¿Tienes prisa? Pide un taxi': '🚕 In a hurry? Call a taxi',
+    '🚕 Hoy ya no hay transporte público: pide un taxi': '🚕 No more public transport today: call a taxi',
+    'Taxi adaptado (movilidad reducida)': 'Accessible taxi (reduced mobility)',
+    'Teléfonos de la web de turismo de Sevilla. En los pueblos suele haber parada de taxi junto al ayuntamiento.': "Numbers from Seville's tourism website. In towns there is usually a taxi rank next to the town hall.",
+    'Ruta Verde todavía está preparando el transporte urbano y metropolitano de esta zona. De momento te llevo en tren o autobús interurbano hasta la estación o parada más cercana; para moverte por allí consulta:':
+      "Ruta Verde is still preparing this area's city and metropolitan transport. For now I take you by train or intercity bus to the nearest station or stop; to get around there, check:",
+    'Ruta Verde ya calcula cómo llegar a Sevilla desde el resto de Andalucía en tren (Renfe) y autobús (ALSA). El transporte dentro de las otras áreas está en preparación; mientras, consulta sus webs oficiales:':
+      'Ruta Verde already works out how to reach Seville from the rest of Andalusia by train (Renfe) and bus (ALSA). Transport within the other areas is being prepared; meanwhile, check their official websites:',
+    'Otras provincias (en preparación)': 'Other provinces (in preparation)', 'Web oficial ↗': 'Official website ↗',
+    'Aún no se incluyen empresas que no publican sus horarios en abierto (por ejemplo, Damas en Huelva).': "Companies that don't publish open timetables aren't included yet (for example, Damas in Huelva).",
+    // Líneas
+    'Buscar línea': 'Search line', 'Número, pueblo, calle u operador': 'Number, town, street or operator', 'Todas': 'All', 'Consorcio': 'Consorcio',
+    'Cercanías': 'Cercanías', 'Tranvía': 'Tram', 'Tren': 'Train', 'Interurbano': 'Intercity bus', 'Metro': 'Metro',
+    'Bus Consorcio': 'Consorcio bus', 'Bus urbano TUSSAM': 'TUSSAM city bus', 'Tranvía Metrocentro': 'Metrocentro tram', 'Cercanías Renfe': 'Renfe Cercanías',
+    'Tren Renfe (AVE, Larga y Media Distancia)': 'Renfe train (AVE, long and medium distance)', 'Autobús interurbano ALSA': 'ALSA intercity bus',
+    'Renfe (AVE, Larga y Media Distancia)': 'Renfe (AVE, long and medium distance)',
+    'Horario': 'Timetable', 'Tabla': 'Table', 'Horas en una parada': 'Times at a stop', 'Día': 'Day', 'Dirección': 'Direction', 'Sentido': 'Direction', 'Ida': 'Outbound', 'Vuelta': 'Return',
+    'Frecuencia': 'Frequency', 'Obs.': 'Notes', 'Localidades': 'Towns', 'Próximas salidas': 'Next departures', 'Próximas salidas ›': 'Next departures ›',
+    'Lunes': 'Monday', 'Martes': 'Tuesday', 'Miércoles': 'Wednesday', 'Jueves': 'Thursday', 'Viernes': 'Friday', 'Sábado': 'Saturday', 'Domingo': 'Sunday', 'Festivo': 'Public holiday',
+    'Sábados': 'Saturdays', 'Domingos y Festivos': 'Sundays and public holidays', 'Lunes a Viernes': 'Monday to Friday', 'Todos los días': 'Every day',
+    'Resaltada: próxima salida.': 'Highlighted: next departure.', 'Horario programado (no en tiempo real).': 'Scheduled timetable (not real time).',
+    'Horario programado, no en tiempo real. Las salidas en gris de los últimos 15 min puede que aún no hayan pasado.': 'Scheduled timetable, not real time. Greyed-out departures from the last 15 min may not have passed yet.',
+    'Horarios oficiales del Consorcio': 'Official Consorcio timetables', 'Horario oficial de buses directos del Consorcio': 'Official timetable of direct Consorcio buses',
+    '⬇︎ PDF oficial': '⬇︎ Official PDF', 'PDF resumido': 'Summary PDF', 'Generando…': 'Generating…',
+    'Cargando línea…': 'Loading line…', 'Cargando mapa…': 'Loading map…', 'Cargando paradas…': 'Loading stops…', 'Cargando…': 'Loading…', 'Cargando la red de transporte…': 'Loading the transport network…',
+    'Consultando al Consorcio…': 'Asking the Consorcio…', 'Dibujando la línea…': 'Drawing the line…', 'Reintentar': 'Retry',
+    'Línea no encontrada.': 'Line not found.', 'No hay horarios publicados para esta línea.': 'No timetables published for this line.', 'No hay servicios este día.': 'No services this day.',
+    'Sin salidas.': 'No departures.', 'No hay horarios para esa fecha': 'No timetables for that date', 'No se pudieron cargar los horarios': 'The timetables could not be loaded',
+    'Próximo autobús': 'Next bus', 'Próximo metro': 'Next metro', 'Próximo tren': 'Next train', 'Próximo tranvía': 'Next tram',
+    'Parada más cercana': 'Nearest stop', 'Elegir la parada más cercana': 'Choose the nearest stop',
+    // Mapa
+    'Todas las paradas — elige una línea…': 'All stops — choose a line…', 'Acércate para ver las paradas, o elige una línea arriba.': 'Zoom in to see the stops, or choose a line above.',
+    'Acércate para ver las paradas.': 'Zoom in to see the stops.', 'Toca una parada para ver sus próximas salidas.': 'Tap a stop to see its next departures.',
+    'Ver todas las paradas en el mapa ›': 'See all stops on the map ›', 'Ir hasta aquí': 'Go here', 'Salir desde aquí': 'Leave from here', 'Me quedo': 'Stay here',
+    // Paradas
+    'Buscar parada': 'Search stop', 'Parada, estación, calle o pueblo': 'Stop, station, street or town', 'Cerca de mí': 'Near me', 'Paradas cerca de mí': 'Stops near me',
+    'Paradas más cercanas a ti:': 'Stops nearest to you:', 'Líneas que paran aquí': 'Lines that stop here',
+    'Incluye las paradas con el mismo nombre en ambas aceras/andenes.': 'Includes stops with the same name on both sides of the street/platforms.',
+    'Parada no encontrada en los horarios actuales.': 'Stop not found in the current timetables.',
+    // Más
+    'Rutas favoritas': 'Favourite routes', '★ Rutas favoritas': '★ Favourite routes', '★ Líneas favoritas': '★ Favourite lines', '★ Paradas favoritas': '★ Favourite stops',
+    'Aún no tienes ninguno. Toca ☆ para guardar.': "You don't have any yet. Tap ☆ to save.", 'Enlaces oficiales': 'Official links', 'Instalar en el móvil': 'Install on your phone',
+    'Se abre como una app y funciona sin conexión con lo último que consultaste.': 'It opens like an app and works offline with the last things you checked.',
+    'En el navegador: menú ⋮ o Compartir → «Añadir a pantalla de inicio».': 'In your browser: menu ⋮ or Share → "Add to Home Screen".',
+    'App no oficial': 'Unofficial app', 'enlaces oficiales y taxi': 'official links and taxi', 'Instalar': 'Install',
+    'Datos abiertos de la Red de Consorcios de Transporte de Andalucía, TUSSAM, Metro de Sevilla y Renfe Cercanías, que se actualizan solos cada día. Horarios programados, no en tiempo real: ante cualquier duda, confirma en las webs oficiales. Los favoritos se guardan solo en este dispositivo.':
+      'Open data from the Andalusian Transport Consortia Network, TUSSAM, Metro de Sevilla and Renfe Cercanías, updated automatically every day. Scheduled timetables, not real time: if in doubt, check the official websites. Favourites are only saved on this device.',
+    'Consorcio de Transportes del Área de Sevilla': 'Seville Area Transport Consortium', 'Consorcio (metropolitano)': 'Consorcio (metropolitan)', 'TUSSAM (urbano)': 'TUSSAM (city)',
+    'TUSSAM · autobús urbano y tranvía': 'TUSSAM · city bus and tram', 'Autobús a otras provincias': 'Bus to other provinces', 'trenes de Renfe': 'Renfe trains',
+    'EMT Málaga (bus urbano)': 'EMT Málaga (city bus)', 'Metro de Málaga': 'Málaga Metro',
+    ', creada por un amante de la naturaleza y del transporte público, para que moverse por Sevilla y su área en bus, metro y tren sea más fácil.': ', made by a lover of nature and public transport, to make getting around Seville and its area by bus, metro and train easier.',
+    '🌿 Ruta Verde es una app no oficial, creada por un amante de la naturaleza y del transporte público ·': '🌿 Ruta Verde is an unofficial app, made by a lover of nature and public transport ·',
+    // Avisos
+    'Guardado en favoritos': 'Saved to favourites', 'Quitado de favoritos': 'Removed from favourites', 'Enlace copiado': 'Link copied', 'Copia el enlace:': 'Copy the link:',
+    'Favorito': 'Favourite', 'Guardar en favoritos': 'Save to favourites', 'Intercambiar': 'Swap', 'Intercambiar origen y destino': 'Swap origin and destination',
+    'Usar mi ubicación como origen': 'Use my location as origin', 'Quitar parada': 'Remove stop', 'Quitar parada intermedia': 'Remove stop on the way',
+    'Parada intermedia': 'Stop on the way', 'Sitio intermedio (opcional)': 'Place on the way (optional)', 'Un sitio, calle, parada o pueblo': 'A place, street, stop or town',
+    'Pueblo, parada o dirección': 'Town, stop or address', 'Hora de salida': 'Departure time', 'Cómo llegas a la parada': 'How you get to the stop',
+    'Distancia máxima hasta la parada': 'Maximum distance to the stop', 'Hasta la primera parada y desde la última hasta tu destino': 'To the first stop and from the last stop to your destination',
+    'No se pudo obtener tu ubicación': 'Could not get your location', 'Permiso de ubicación denegado': 'Location permission denied', 'Tu navegador no permite la ubicación': "Your browser doesn't allow location",
+    'No se pudo conectar con el Consorcio; algunas funciones no estarán.': "Couldn't connect to the Consorcio; some features won't be available.",
+    'No se pudo cargar una librería (¿sin conexión?)': 'A library could not be loaded (offline?)',
+    'Ruta Verde · transporte público en Sevilla': 'Ruta Verde · public transport in Seville',
+    'Sevilla (centro)': 'Sevilla (centre)', 'ahora': 'now', 'dirección': 'direction', 'hacia': 'towards', 'ruta combinada': 'combined route',
+    '⬇︎ Horario PDF': '⬇︎ Timetable PDF', '⬇︎ PDF resumido': '⬇︎ Summary PDF', '🚶 Cómo llegar': '🚶 Directions', 'Sin parar (solo paso)': 'No stop (just pass through)'
+  };
+  const WD = { dom: 'Sun', lun: 'Mon', mar: 'Tue', 'mié': 'Wed', jue: 'Thu', vie: 'Fri', 'sáb': 'Sat' };
+  const WDL = { lunes: 'Monday', martes: 'Tuesday', 'miércoles': 'Wednesday', jueves: 'Thursday', viernes: 'Friday', 'sábado': 'Saturday', domingo: 'Sunday', festivo: 'public holiday' };
+  const NOUNS = { 'autobús': 'buses', metro: 'metros', tren: 'trains', 'tranvía': 'trams' };
+  const pl = (n, w) => n + ' ' + w + (+n === 1 ? '' : 's');
+  const RULES = [
+    [/Traslado urbano ~(\d+) min \(([^)]+)\) hasta el destino: en bus urbano, taxi o a pie \(tiempo estimado\)/g, 'Local transfer ~$1 min ($2) to your destination: by city bus, taxi or on foot (estimated time)'],
+    [/Traslado urbano ~(\d+) min \(([^)]+)\) hasta (.+?): en bus urbano, taxi o a pie \(tiempo estimado, este transporte aún no está en Ruta Verde\)/g, 'Local transfer ~$1 min ($2) to $3: by city bus, taxi or on foot (estimated time, this transport is not in Ruta Verde yet)'],
+    [/Transbordo: camina (\d+) min \(([^)]+)\) hasta /g, 'Transfer: walk $1 min ($2) to '],
+    [/Camina (\d+) min \(([^)]+)\) hasta el destino/g, 'Walk $1 min ($2) to your destination'], [/Camina (\d+) min \(([^)]+)\) hasta /g, 'Walk $1 min ($2) to '],
+    [/Camina (\d+) min hasta el destino/g, 'Walk $1 min to your destination'], [/Camina (\d+) min hasta /g, 'Walk $1 min to '],
+    [/En bici (\d+) min \(([^)]+)\) hasta el destino/g, 'Cycle $1 min ($2) to your destination'], [/En bici (\d+) min \(([^)]+)\) hasta /g, 'Cycle $1 min ($2) to '],
+    [/En bici (\d+) min hasta /g, 'Cycle $1 min to '],
+    [/(\d+) transbordos?/g, (_, n) => pl(n, 'transfer')], [/(\d+) paradas? · /g, (_, n) => pl(n, 'stop') + ' · '], [/(\d+) paradas?$/g, (_, n) => pl(n, 'stop')],
+    [/(\d+) min a pie/g, '$1 min walk'], [/(\d+) min en bici/g, '$1 min by bike'], [/(\d+) min andando/g, '$1 min walking'],
+    [/sube en (.+?) a las (\d+:\d\d)/g, 'board at $1 at $2'],
+    [/Hasta (\d+) min andando/g, 'Up to $1 min walking'], [/Andando hasta (\d+) min/g, 'Walking up to $1 min'], [/En bici hasta (\d+) min/g, 'By bike up to $1 min'], [/En bici \(hasta (\d+) min\)/g, 'By bike (up to $1 min)'],
+    [/sin esperas ni transbordos/g, 'no waiting or transfers'],
+    [/^Directo · /g, 'Direct · '],
+    [/salida desde las/g, 'departing from'], [/llegada antes de las/g, 'arriving by'],
+    [/sin hora: últimos, próximos y primeros de mañana/g, "any time: latest, next and tomorrow's first"], [/sin hora: primeros del día/g, 'any time: first of the day'],
+    [/No encuentro ninguna combinación que llegue antes de las (\S+)/g, "I can't find any combination arriving by $1"], [/No encuentro ninguna combinación desde las (\S+)/g, "I can't find any combination from $1"],
+    [/No hay paradas de transporte público cerca de (.*?)\. Prueba con una calle o una parada concreta\./g, 'There are no public transport stops near $1. Try a street or a specific stop.'],
+    [/Para (.+?) calculo hasta el centro\. Escribe una calle, barrio, parada o sitio para afinar\./g, 'For $1 I calculate to the centre. Type a street, neighbourhood, stop or place to be more precise.'],
+    [/Llegas a las (\S+) · te quedas (.+?) · sigues a las (\S+)/g, 'You arrive at $1 · stay $2 · continue at $3'],
+    [/ · (\d+ (?:h|min)[^·]*?) en /g, ' · $1 at '],
+    [/^Parada en /g, 'Stop at '], [/ · parada en /g, ' · stop at '], [/^(\d+(?: h)?(?: \d+)?(?: min)?) en (.+)$/g, '$1 at $2'],
+    [/^en (\d+) min$/g, 'in $1 min'], [/^en (\d+) h (\d+)$/g, 'in $1 h $2'], [/hace (\d+) min · ¿aún no pasó\?/g, '$1 min ago · not passed yet?'],
+    [/salió hace (\d+) min \(puede que aún no haya pasado\)/g, 'left $1 min ago (it may not have passed yet)'], [/salió hace (\d+) min/g, 'left $1 min ago'],
+    [/^sale en (.+)$/g, 'leaves in $1'], [/^sal ahora$/g, 'leave now'], [/^sale ahora$/g, 'leaving now'],
+    [/Mañana el primero pasa a las (\S+?)\.?$/g, 'Tomorrow the first one passes at $1.'], [/Mañana el primero pasa a las/g, 'Tomorrow the first one passes at'],
+    [/hoy ya no pasa ningún (\S+) por aquí/g, (_, n) => 'no more ' + (NOUNS[n] || n) + ' pass here today'], [/\(el último pasó a las (\S+)\)/g, '(the last one passed at $1)'],
+    [/^y llega a las (\S+)/g, 'and arrives at $1'], [/La primera opción (.+?) sale a las/g, 'The first option on $1 leaves at'], [/Ver rutas de (.+) ›/g, 'See routes for $1 ›'],
+    [/Horarios actualizados el (\S+) a las (\S+) con datos abiertos del Consorcio de Transportes, TUSSAM, Metro de Sevilla, Renfe y ALSA\. Horarios programados, no en tiempo real\./g, 'Timetables updated on $1 at $2 with open data from the Transport Consortium, TUSSAM, Metro de Sevilla, Renfe and ALSA. Scheduled times, not real time.'],
+    [/Ver todos los buses directos del Consorcio entre (.+) y (.+) \(horario oficial\) ›/g, 'See all direct Consorcio buses between $1 and $2 (official timetable) ›'],
+    [/No hay líneas directas del Consorcio entre estas localidades\. Prueba la/g, 'There are no direct Consorcio lines between these towns. Try the'],
+    [/Busca entre (\d+) paradas y estaciones o toca 📍 para ver las cercanas\./g, 'Search among $1 stops and stations or tap 📍 to see the nearby ones.'],
+    [/^(\d+) líneas?$/g, (_, n) => pl(n, 'line')], [/^Línea /g, 'Line '], [/^Dirección /g, 'To '], [/^Hacia /g, 'Towards '], [/^Sentido /g, 'Direction '],
+    [/Localidad · zona/g, 'Town · zone'], [/^Consorcio de Transportes · Área de (.+)$/g, 'Transport Consortium · $1 area'], [/^Consorcio de Transportes ·/g, 'Transport Consortium ·'],
+    [/^Área de (.+)$/g, '$1 area'], [/Origen: Área de (.+)$/g, 'Origin: $1 area'], [/Destino: Área de (.+)$/g, 'Destination: $1 area'],
+    [/Atención al usuario:/g, 'Customer service:'], [/Información:/g, 'Information:'], [/Teléfono:/g, 'Phone:'],
+    [/máx\. (\d+) min/g, 'max. $1 min'], [/^Bus Consorcio · /g, 'Consorcio bus · '],
+    [/No se pudo cargar el mapa \((.*)\)\.?/g, 'The map could not be loaded ($1).'], [/No se pudo cargar: /g, 'Could not load: '], [/No se pudo cargar una librería \(¿sin conexión\?\)/g, 'A library could not be loaded (offline?)'],
+    [/Buses directos del Consorcio · /g, 'Direct Consorcio buses · '],
+    [/\b(\d+) min · /g, '$1 min · '],
+    [/^\+1 día$/g, '+1 day'], [/ \+1 día/g, ' +1 day'],
+    [/Mapa © Esri · datos ©/g, 'Map © Esri · data ©'], [/datos ©/g, 'data ©'],
+    [/ (mañana|hoy)\.$/g, (_, d) => d === 'hoy' ? ' today.' : ' tomorrow.'], [/\(centro\)/g, '(centre)'],
+    [/desde (\d+\/\d+\/\d+)/g, 'from $1'], [/(\d+) salidas? (lunes|martes|miércoles|jueves|viernes|sábado|domingo|festivo)/g, (_, n, d) => n + ' departures ' + WDL[d]],
+    // Fechas y días
+    [/\b(dom|lun|mar|mié|jue|vie|sáb) (\d+\/\d+)/g, (_, d, n) => WD[d] + ' ' + n],
+    [/\((lunes|martes|miércoles|jueves|viernes|sábado|domingo|festivo)\)/g, (_, d) => '(' + WDL[d] + ')'],
+    [/^Hoy ya no hay más\. /g, 'No more today. '], [/^Hoy\b/g, 'Today'], [/^Mañana\b/g, 'Tomorrow'], [/Primeros de (.+)$/g, (_, d) => 'First ones ' + (/^mañana$/i.test(d) ? 'tomorrow' : 'on ' + d)],
+    [/Hoy ya no hay más\. /g, 'No more today. '], [/^Y los /g, 'And the '],
+    [/^Ruta Verde · /g, 'Ruta Verde · '], [/ · Ruta Verde$/g, ' · Ruta Verde']
+  ];
+  function tr(s) {
+    if (LANG !== 'en' || !s) return s;
+    const t = s.trim(); if (!t) return s;
+    if (EXACT[t] != null) return s.replace(t, EXACT[t]);
+    let o = t; for (const [re, rep] of RULES) { if (re.global) re.lastIndex = 0; o = o.replace(re, rep); }
+    o = o.replace(/^(Today|Tomorrow|Hoy|Mañana) · /, m => m.replace('Hoy', 'Today').replace('Mañana', 'Tomorrow'));
+    return o === t ? s : s.replace(t, o);
+  }
+  window.tr = tr;
+
+  // Botón ESP/ENG en la cabecera
+  function addSwitch() {
+    const h = document.querySelector('header.top'); if (!h || h.querySelector('.langsw')) return;
+    const b = document.createElement('button'); b.className = 'langsw'; b.type = 'button';
+    b.setAttribute('aria-label', LANG === 'en' ? 'Cambiar a español' : 'Switch to English');
+    b.innerHTML = `<span class="${LANG === 'es' ? 'on' : ''}">ESP</span><span class="${LANG === 'en' ? 'on' : ''}">ENG</span>`;
+    b.onclick = () => { try { localStorage.setItem('rv-lang', LANG === 'en' ? 'es' : 'en'); } catch { } location.reload(); };
+    const tag = h.querySelector('.tagnf'); h.insertBefore(b, tag || null);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', addSwitch); else addSwitch();
+  if (LANG !== 'en') return;
+
+  const done = new WeakMap();
+  const ATTRS = ['placeholder', 'title', 'aria-label'];
+  const skip = el => el && el.closest && el.closest('script,style,.leaflet-tile-pane,textarea,[contenteditable],.notr');
+  function doText(n) { const v = n.nodeValue; if (done.get(n) === v) return; const o = tr(v); done.set(n, o); if (o !== v) n.nodeValue = o; }
+  function doEl(el) { for (const a of ATTRS) { const v = el.getAttribute && el.getAttribute(a); if (v) { const o = tr(v); if (o !== v) el.setAttribute(a, o); } } }
+  function walk(root) {
+    if (root.nodeType === 3) { if (!skip(root.parentElement)) doText(root); return; }
+    if (root.nodeType !== 1 || skip(root)) return;
+    doEl(root); root.querySelectorAll && root.querySelectorAll('[placeholder],[title],[aria-label]').forEach(e => skip(e) || doEl(e));
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) if (!skip(n.parentElement)) doText(n);
+  }
+  let titleSet = false;
+  function fixTitle() { const o = tr(document.title); if (o !== document.title) { titleSet = true; document.title = o; } }
+  const mo = new MutationObserver(ms => {
+    for (const m of ms) {
+      if (m.type === 'characterData') { if (!skip(m.target.parentElement)) doText(m.target); }
+      else if (m.type === 'attributes') { if (!skip(m.target)) doEl(m.target); }
+      else m.addedNodes.forEach(walk);
+    }
+  });
+  const start = () => { walk(document.body); fixTitle(); mo.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+    const t = document.querySelector('title'); if (t) new MutationObserver(() => { if (titleSet) { titleSet = false; return; } fixTitle(); }).observe(t, { childList: true, characterData: true, subtree: true }); };
+  if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
+  const p = window.prompt; window.prompt = (m, d) => p.call(window, tr(m), d);
+})();
