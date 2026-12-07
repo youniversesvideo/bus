@@ -13,7 +13,8 @@ const CATS = [
   ['amenity', 'courthouse', 'Juzgado'], ['amenity', 'community_centre', 'Centro cívico'], ['amenity', 'bus_station', 'Estación de autobuses'],
   ['leisure', 'sports_centre', 'Polideportivo'], ['leisure', 'stadium', 'Estadio'], ['leisure', 'park', 'Parque'],
   ['shop', 'supermarket', 'Supermercado'], ['shop', 'mall', 'Centro comercial'], ['tourism', 'museum', 'Museo'],
-  ['tourism', 'attraction', 'Monumento'], ['tourism', 'hotel', 'Hotel'], ['landuse', 'cemetery', 'Cementerio'], ['railway', 'station', 'Estación']
+  ['tourism', 'attraction', 'Monumento'], ['tourism', 'hotel', 'Hotel'], ['landuse', 'cemetery', 'Cementerio'], ['railway', 'station', 'Estación'],
+  ['building', 'church', 'Iglesia'], ['building', 'chapel', 'Iglesia'], ['building', 'cathedral', 'Iglesia'], ['historic', 'church', 'Iglesia']
 ];
 const NEED_NAME = new Set(['park', 'attraction', 'hotel', 'station', 'stadium', 'sports_centre']);
 const byKey = new Map(CATS.map(([k, v], i) => [k + '=' + v, i]));
