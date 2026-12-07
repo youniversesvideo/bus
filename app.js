@@ -973,7 +973,7 @@ async function viewParadas(q, rid) {
   if (q.v === 'mapa') { go('mapa'); return; }
   const view = 'lista';
   main.innerHTML = `<div class="card"><div class="field"><input type="search" id="s" placeholder="Parada, estación, calle o pueblo" value="${esc(q.q || '')}" aria-label="Buscar parada"><button class="btn icon" id="near" title="Cerca de mí" aria-label="Paradas cerca de mí">📍</button></div>
-    <div class="small" style="margin-top:8px"><a href="#/mapa">Ver todas las paradas en el mapa ›</a></div><div class="small muted" id="msg" style="margin-top:8px"></div></div><div id="body"></div>`;
+    <div class="small" style="margin-top:8px"><a href="#/mapa" id="onmap0">Ver todas las paradas en el mapa ›</a></div><a class="btn sm" id="onmap" hidden style="margin-top:8px"></a><div class="small muted" id="msg" style="margin-top:8px"></div></div><div id="body"></div>`;
   const item = (i, d) => `<a class="li" href="#/parada/${esc(NET.stops[i][0])}"><span style="display:flex;gap:3px">${stopModes(i).slice(0, 2).map(modeChip).join('')}</span><span class="grow"><span class="title">${esc(stopName(i))}</span><span class="sub">${esc(stopModes(i).map(m => MODE[m].short).join(' · '))}${NET.stops[i][4] ? ' · ' + esc(nucName(NET.stops[i][4])) : ''}${d != null ? ' · a ' + fmtDist(d) : ''}</span></span><span class="chev">›</span></a>`;
   if (view === 'mapa') {
     $('#s').closest('.field').hidden = true;
@@ -996,6 +996,7 @@ async function viewParadas(q, rid) {
   }
   const draw = () => {
     const ws = norm($('#s').value).split(' ').filter(Boolean);
+    $('#onmap').hidden = !ws.length; $('#onmap').href = '#/mapa?' + qs({ s: $('#s').value.trim() }); $('#onmap').textContent = `🗺️ Ver en el mapa las paradas cerca de «${$('#s').value.trim()}» ›`;
     if (!ws.length) { $('#body').innerHTML = `<div class="card empty">Busca entre ${NET.n.toLocaleString('es-ES')} paradas y estaciones o toca 📍 para ver las cercanas.</div>`; return; }
     const out = []; const seen = new Set();
     for (let i = 0; i < NET.n && out.length < 80; i++) { const s = NET.sNorm[i] + ' ' + norm(nucName(NET.stops[i][4])); if (ws.every(w => s.includes(w))) out.push(i); }
@@ -1017,19 +1018,22 @@ async function viewMapa(q, rid) {
   main.innerHTML = spinner('Cargando mapa…');
   await loadNet(); if (rid !== renderId) return;
   const groups = [['metro', 'Metro'], ['rail', 'Cercanías'], ['tram', 'Tranvía'], ['urb', 'TUSSAM (urbano)'], ['bus', 'Consorcio (metropolitano)'], ['train', 'Tren a otras provincias'], ['coach', 'Autobús a otras provincias']];
-  const opt = r => `<option value="${r.f === 'ctas' ? 'c:' + esc(r.id) : 'g:' + esc(r.k)}">${esc(r.n)} · ${esc(r.t)}</option>`;
-  const byMode = m => NET.routes.filter(r => r.m === m).sort((a, b) => a.n.localeCompare(b.n, 'es', { numeric: true }));
+  const optLabel = r => r.m === 'train' || r.m === 'coach' ? (r.t ? `${r.t} (${r.n})` : r.n) : r.t ? `${r.n} · ${r.t}` : r.n;
+  const opt = r => `<option value="${r.f === 'ctas' ? 'c:' + esc(r.id) : 'g:' + esc(r.k)}">${esc(optLabel(r))}</option>`;
+  const byMode = m => { const seen = new Set(); return NET.routes.filter(r => r.m === m).sort((a, b) => m === 'train' || m === 'coach' ? optLabel(a).localeCompare(optLabel(b), 'es') : a.n.localeCompare(b.n, 'es', { numeric: true })).filter(r => { const k = optLabel(r); if (seen.has(k)) return false; seen.add(k); return true; }); };
   main.classList.add('full');
   main.innerHTML = `<div class="mapbar"><select id="ln" aria-label="Elegir línea"><option value="">Todas las paradas — elige una línea…</option>${groups.map(([m, t]) => `<optgroup label="${t}">${byMode(m).map(opt).join('')}</optgroup>`).join('')}</select></div>
     <div class="map fullmap" id="map"></div><div id="lninfo"></div>`;
+  $('.mapbar').insertAdjacentHTML('beforeend', `<form class="field mapsearch" id="msf" autocomplete="off"><input type="search" id="msq" placeholder="Paradas cerca de… (pueblo, calle o sitio)" aria-label="Buscar un sitio para ver sus paradas cercanas" value="${esc(q.cl || q.s || '')}"><button class="btn icon" type="submit" aria-label="Ver paradas cercanas">📍</button></form>`);
   const L = await getLeaflet(); if (rid !== renderId) return;
   const map = L.map('map', { zoomControl: false }).setView(SEVILLA, 13); tiles(L, map); L.control.zoom({ position: 'topright' }).addTo(map);
   const stopsLayer = L.layerGroup().addTo(map), lineLayer = L.layerGroup().addTo(map);
   let current = '';
   const drawStops = () => {
     stopsLayer.clearLayers(); if (current) return;
-    if (map.getZoom() < 15) { $('#lninfo').innerHTML = '<div class="maphint">Acércate para ver las paradas, o elige una línea arriba.</div>'; return; }
-    $('#lninfo').innerHTML = '<div class="maphint">Toca una parada para ver sus próximas salidas.</div>';
+    const keepInfo = $('.nearlist');
+    if (map.getZoom() < 15) { if (!keepInfo) $('#lninfo').innerHTML = '<div class="maphint">Acércate para ver las paradas, o elige una línea arriba.</div>'; return; }
+    if (!keepInfo) $('#lninfo').innerHTML = '<div class="maphint">Toca una parada para ver sus próximas salidas.</div>';
     const b = map.getBounds(); let k = 0;
     for (let i = 0; i < NET.n && k < 500; i++) { if (!b.contains([NET.lat[i], NET.lon[i]])) continue; k++; const m = stopModes(i)[0] || 'bus';
       L.circleMarker([NET.lat[i], NET.lon[i]], { radius: m === 'metro' || m === 'rail' ? 8 : 6, color: '#fff', weight: 2, fillColor: MODE[m].color, fillOpacity: 1 }).addTo(stopsLayer).bindPopup(`<b>${esc(stopName(i))}</b><br>${esc(stopModes(i).map(x => MODE[x].short).join(' · '))}<br><a href="#/parada/${esc(NET.stops[i][0])}">Próximas salidas ›</a>`); }
@@ -1065,9 +1069,35 @@ async function viewMapa(q, rid) {
       $('#lninfo').innerHTML = `<div class="maphint"><div class="row" style="gap:10px">${rBadge(r)}<span class="grow small" style="flex:3">${esc(r.t || '')}<br><span class="muted">${nstops} paradas · toca una para ver sus horarios</span></span><a class="btn sm" href="${href}" style="flex:none">Horario ›</a></div></div>`;
     } catch (e) { $('#lninfo').innerHTML = `<div class="maphint note">${esc(e.message)}</div>`; }
   };
-  $('#ln').onchange = e => showLine(e.target.value);
+  $('#ln').onchange = e => { nearLayer.clearLayers(); showLine(e.target.value); };
+  // Paradas más cercanas a un sitio
+  const nearLayer = L.layerGroup().addTo(map);
+  let picked = null;
+  const showNear = async (code, label) => {
+    $('#lninfo').innerHTML = `<div class="maphint">${spinner('Buscando paradas cercanas…')}</div>`;
+    let E = null; try { E = await resolveEndpoint(code, label); } catch { }
+    if (!E || E.lat == null) { $('#lninfo').innerHTML = '<div class="maphint note">No encuentro ese sitio. Prueba a escribirlo de otra forma o elígelo de la lista.</div>'; return; }
+    const la = E.lat, lo = E.lon, name = (label || E.label || '').replace(' (centro)', '');
+    current = ''; $('#ln').value = ''; lineLayer.clearLayers(); nearLayer.clearLayers();
+    history.replaceState(null, '', '#/mapa?' + qs({ c: code, cl: name }));
+    const seenG = new Set(), list = [];
+    for (const [i, d] of nearestStops(la, lo, 80)) { if (seenG.has(NET.grp[i])) continue; seenG.add(NET.grp[i]); if (list.length >= 10 || (d > 2500 && list.length >= 3)) break; list.push([i, d]); }
+    L.marker([la, lo]).addTo(nearLayer).bindPopup(`<b>${esc(name)}</b>`);
+    list.forEach(([i, d], n) => { const m = stopModes(i)[0] || 'bus';
+      L.marker([NET.lat[i], NET.lon[i]], { icon: L.divIcon({ className: '', html: `<div class="nearpin" style="background:${MODE[m].color}">${n + 1}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] }) }).addTo(nearLayer)
+        .bindPopup(`<b>${n + 1}. ${esc(stopName(i))}</b><br>${esc(stopModes(i).map(x => MODE[x].label).join(' · '))}<br>${fmtDist(d)} · ~${Router.walkMin(d)} min andando<br><a href="#/parada/${esc(NET.stops[i][0])}">Próximas salidas ›</a>`); });
+    map.fitBounds(L.latLngBounds([[la, lo], ...list.slice(0, 6).map(([i]) => [NET.lat[i], NET.lon[i]])]), { padding: [40, 40], maxZoom: 17 });
+    $('#lninfo').innerHTML = `<div class="maphint nearlist"><div class="row" style="gap:8px;align-items:center"><b class="grow">Paradas más cercanas a ${esc(name)}</b><button class="btn sm" id="nearx" type="button" aria-label="Cerrar">✕</button></div><div class="list">${list.map(([i, d], n) => `<a class="li" href="#/parada/${esc(NET.stops[i][0])}"><span class="nearnum" style="background:${MODE[stopModes(i)[0] || 'bus'].color}">${n + 1}</span><span class="grow"><span class="title">${esc(stopName(i))}</span><span class="sub">${esc(stopModes(i).map(x => MODE[x].short).join(' · '))} · ${fmtDist(d)} · ~${Router.walkMin(d)} min andando</span></span><span class="chev">›</span></a>`).join('')}</div></div>`;
+    $('#nearx').onclick = () => { nearLayer.clearLayers(); $('#msq').value = ''; history.replaceState(null, '', '#/mapa'); drawStops(); };
+  };
+  autocomplete($('#msq'), it => { picked = it; showNear(it.code, it.label); });
+  $('#msf').onsubmit = async e => { e.preventDefault(); $('#msq').blur(); const v = $('#msq').value.trim(); if (!v) return;
+    if (picked && picked.label === v) return showNear(picked.code, picked.label);
+    const it = searchLocal(v)[0] || (await searchAddress(v))[0]; if (it) { picked = it; showNear(it.code, it.label); } else $('#lninfo').innerHTML = '<div class="maphint note">No encuentro ese sitio. Prueba a escribirlo de otra forma.</div>'; };
   const loc = L.control({ position: 'topright' }); loc.onAdd = () => { const d = L.DomUtil.create('button', 'maploc'); d.textContent = '📍'; d.title = 'Mi ubicación'; d.onclick = async ev => { ev.stopPropagation(); try { const c = await locate(); map.setView([c.latitude, c.longitude], 16); L.circleMarker([c.latitude, c.longitude], { radius: 8, color: '#fff', weight: 3, fillColor: '#1a73e8', fillOpacity: 1 }).addTo(map); } catch (er) { toast(er.message); } }; return d; }; loc.addTo(map);
   if (q.l) { $('#ln').value = q.l; showLine(q.l); } else drawStops();
+  if (!q.l && q.c) showNear(q.c, q.cl || '');
+  else if (!q.l && q.s) $('#msf').requestSubmit();
 }
 
 /* ================== Vista: Parada (próximas salidas de todos los operadores) ================== */

@@ -71,7 +71,7 @@
       a2.push([+r.stop_sequence, r.stop_id, m, a, r.shape_dist_traveled === '' || r.shape_dist_traveled == null ? null : +r.shape_dist_traveled]);
     });
     const allStops = cfg.region ? new Map(csv(read(name, 'stops.txt')).map(x => [x.stop_id, x])) : null;
-    const usedStops = new Set();
+    const usedStops = new Set(), ends = new Map();
     for (const [tid, a] of st) {
       a.sort((x, y) => x[0] - y[0]);
       // Paradas sin hora (solo hay horas en puntos de control): interpolar por distancia o por posición
@@ -92,6 +92,9 @@
         if (a.length < 2) { st.delete(tid); continue; }
       }
       if (cfg.region) {
+        // origen y destino reales del recorrido completo (para nombrar las rutas que no traen nombre)
+        const rid0 = trips.get(tid)?.route_id;
+        if (rid0 && !ends.has(rid0)) { const f0 = allStops.get(a[0][1]), l0 = allStops.get(a[a.length - 1][1]); if (f0 && l0) ends.set(rid0, [f0.stop_name, l0.stop_name]); }
         // tramo andaluz continuo que incluye alguna parada del área de Sevilla y alguna fuera de ella
         const pos = a.map(x => { const z = allStops.get(x[1]); return z ? [+z.stop_lat, +z.stop_lon] : [0, 0]; });
         const sev = pos.map(p => inSevilla(p[0], p[1])), and = pos.map(p => inAndalucia(p[0], p[1]));
@@ -116,7 +119,7 @@
     cal.forEach(c => { minD = Math.min(minD, +c.start_date); maxD = Math.max(maxD, +c.end_date); });
     cd.forEach((v, k) => { if (v.some(x => x.exception_type === '1')) { minD = Math.min(minD, +k); maxD = Math.max(maxD, +k); } });
     log && log(`${name}: ${routes.size} rutas, ${trips.size} viajes, ${stops.size} paradas, servicio ${minD}–${maxD}`);
-    return { name, cfg, routes, trips, st, stops, freqs, cal, cd, info: { version: fi.feed_version || '', start: minD, end: maxD } };
+    return { name, cfg, routes, trips, st, stops, freqs, cal, cd, ends, info: { version: fi.feed_version || '', start: minD, end: maxD } };
   }
   function activeServices(F, date) {
     const n = ymd(date), wd = WD[date.getUTCDay()], set = new Set();
@@ -160,7 +163,7 @@
           if (f.name === 'ctas') { const m = /^\s*([A-Z]{1,3}-?\d{1,4}[A-Z]?)\b\s*(.*)$/.exec(long); if (m) { name = m[1]; title = m[2]; } }
           if (f.name === 'renfe') title = long.replace(/\s+-/g, ' – ').replace(/\s+/g, ' ');
           if (f.name === 'metro') title = 'Ciudad Expo – Olivar de Quintos';
-          if (f.name === 'renfeld') { name = short || 'Tren'; title = long.replace(/\s*-\s*/g, ' – '); }
+          if (f.name === 'renfeld') { name = short || 'Tren'; const e = f.ends && f.ends.get(id), city = x => x.split(/\s*[-\/]\s*/)[0].trim(); title = long ? long.replace(/\s*-\s*/g, ' – ') : e ? city(e[0]) + ' → ' + city(e[1]) : ''; }
           if (f.name === 'alsa') { name = 'ALSA'; title = (long || short).replace(/\s*-\s*/g, ' – '); }
           routeIdx.set(key, routes.length);
           routes.push({ k: key, f: f.name, n: name, t: niceName(title), c: (r.route_color || '').trim() || null, tc: (r.route_text_color || '').trim() || null, m: f.cfg.mode(r), id: f.name === 'ctas' ? id.replace(/^\d+_/, '') : id });

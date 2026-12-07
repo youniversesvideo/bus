@@ -108,6 +108,9 @@
     'Hoy ya no queda ninguno · mira los primeros de mañana': "None left today · see tomorrow's first ones",
     'Metro, tren o bus hasta lo más cerca posible y el resto andando (p. ej. del metro de Cavaleri o San Juan Bajo a Gelves, o desde Triana por el Puente de Hierro).': 'Metro, train or bus as close as possible and walk the rest (e.g. from Cavaleri or San Juan Bajo metro to Gelves, or from Triana over the Puente de Hierro).',
     'Tampoco hay nada mejor caminando más.': 'Nothing better walking further either.', 'máx. 90 min': 'max. 90 min',
+    'Paradas cerca de… (pueblo, calle o sitio)': 'Stops near… (town, street or place)', 'Buscar un sitio para ver sus paradas cercanas': 'Search a place to see its nearest stops', 'Ver paradas cercanas': 'See nearest stops',
+    'Buscando paradas cercanas…': 'Looking for nearby stops…', 'No encuentro ese sitio. Prueba a escribirlo de otra forma o elígelo de la lista.': "I can't find that place. Try writing it differently or pick it from the list.",
+    'No encuentro ese sitio. Prueba a escribirlo de otra forma.': "I can't find that place. Try writing it differently.", 'Próximas salidas ›': 'Next departures ›', 'Cerrar': 'Close',
     'Sevilla (centro)': 'Sevilla (centre)', 'ahora': 'now', 'dirección': 'direction', 'hacia': 'towards', 'ruta combinada': 'combined route',
     '⬇︎ Horario PDF': '⬇︎ Timetable PDF', '⬇︎ PDF resumido': '⬇︎ Summary PDF', '🚶 Cómo llegar': '🚶 Directions', 'Sin parar (solo paso)': 'No stop (just pass through)'
   };
@@ -162,6 +165,7 @@
     [/^Último: sale a las (\S+) \((?:en )?(.+?)\) · /g, (_, a, b) => 'Last one: leaves at ' + a + ' (' + (b === 'ahora' ? 'now' : 'in ' + b) + ') · '],
     [/^(Última posible|Próxima): (.+)$/g, (_, a, b) => (a === 'Próxima' ? 'Next' : 'Latest possible') + ': ' + b], [/ y (\d+(?: h)?(?: \d+)?(?: min)?) andando$/g, ' and $1 walking'],
     [/^Directo en bici: /g, 'Straight there by bike: '], [/^Directo andando: /g, 'Straight there on foot: '], [/ · ruta en Google Maps$/g, ' · route in Google Maps'],
+    [/^Paradas más cercanas a (.+)$/g, 'Stops nearest to $1'], [/~(\d+) min andando/g, '~$1 min walk'], [/^🗺️ Ver en el mapa las paradas cerca de «(.+)» ›$/g, '🗺️ See stops near "$1" on the map ›'],
     // Fechas y días
     [/\b(dom|lun|mar|mié|jue|vie|sáb) (\d+\/\d+)/g, (_, d, n) => WD[d] + ' ' + n],
     [/\((lunes|martes|miércoles|jueves|viernes|sábado|domingo|festivo)\)/g, (_, d) => '(' + WDL[d] + ')'],
