@@ -47,7 +47,8 @@ for (const e of els) {
   for (const [k, v] of CATS) if (t[k] === v) { ci = byKey.get(k + '=' + v); val = v; break; }
   if (ci < 0) continue;
   const name = (t.name || '').trim();
-  if (!name && NEED_NAME.has(val)) continue;
+  const key = CATS[ci][0];
+  if (!name && (NEED_NAME.has(val) && (key !== 'amenity' || ['bank', 'fuel', 'dentist', 'social_facility'].includes(val)) || key === 'building' || key === 'office')) continue;
   const k = ci + '|' + name + '|' + la.toFixed(3) + ',' + lo.toFixed(3); if (seen.has(k)) continue; seen.add(k);
   if (name && out.some(o => o[0] === name && Math.abs(o[2] - la * 1e5) < 150 && Math.abs(o[3] - lo * 1e5) < 180)) continue;
   out.push([name, ci, Math.round(la * 1e5), Math.round(lo * 1e5)]);

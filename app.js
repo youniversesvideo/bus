@@ -225,8 +225,7 @@ function townIn(q) {
 const CAT_WORDS = { 'Iglesia': ['iglesia', 'parroquia', 'capilla', 'ermita', 'templo', 'basilica', 'catedral', 'convento'], 'Mercado': ['mercado', 'mercado de abastos', 'abastos'],
   'Hospital': ['hospital'], 'Centro de salud': ['centro de salud', 'ambulatorio', 'consultorio', 'medico', 'clinica'], 'Farmacia': ['farmacia'], 'Ayuntamiento': ['ayuntamiento', 'ayto'],
   'Colegio': ['colegio', 'cole', 'escuela', 'ceip', 'primaria', 'concertado'], 'Universidad': ['universidad', 'facultad', 'escuela tecnica', 'etsi', 'campus', 'uni', 'universitario'], 'Instituto': ['instituto', 'ies', 'i e s', 'secundaria', 'bachillerato', 'formacion profesional', 'fp'], 'Bomberos': ['bomberos', 'parque de bomberos'], 'Servicios sociales': ['servicios sociales', 'residencia', 'residencia de mayores', 'centro de dia', 'albergue'],
-  'Oficina pública': ['oficina publica', 'hacienda', 'agencia tributaria', 'seguridad social', 'dgt', 'trafico', 'junta de andalucia', 'diputacion', 'subdelegacion', 'registro civil', 'oficina'],
-  'Oficina de empleo': ['oficina de empleo', 'sepe', 'sae', 'paro', 'inem', 'empleo'], 'Banco': ['banco', 'cajero'], 'Gasolinera': ['gasolinera'], 'Dentista': ['dentista', 'clinica dental'],
+  'Oficina pública': ['oficina publica', 'organismo publico', 'administracion', 'oficina'], 'Oficina de empleo': ['oficina de empleo', 'empleo'], 'Banco': ['banco', 'cajero'], 'Gasolinera': ['gasolinera'], 'Dentista': ['dentista', 'clinica dental'],
   'Guardería': ['guarderia', 'escuela infantil', 'infantil'], 'Academia': ['academia', 'escuela de idiomas', 'idiomas'], 'Conservatorio': ['conservatorio', 'escuela de musica'], 'Biblioteca': ['biblioteca'],
   'Policía': ['policia', 'guardia civil', 'comisaria'], 'Correos': ['correos', 'oficina de correos'], 'Teatro': ['teatro'], 'Cine': ['cine'], 'Juzgado': ['juzgado'],
   'Centro cívico': ['centro civico'], 'Estación de autobuses': ['estacion de autobuses'], 'Polideportivo': ['polideportivo', 'piscina', 'pabellon'], 'Estadio': ['estadio', 'campo de futbol'],
@@ -234,6 +233,9 @@ const CAT_WORDS = { 'Iglesia': ['iglesia', 'parroquia', 'capilla', 'ermita', 'te
   'Cementerio': ['cementerio'], 'Estación': ['estacion'] };
 // plural → singular («centros comerciales» → «centro comercial»)
 const sing = w => /[lnrdzj]es$/.test(w) && w.length > 4 ? w.slice(0, -2) : /s$/.test(w) && w.length > 3 ? w.slice(0, -1) : w;
+// nombres populares → cómo suelen llamarse en el mapa
+const ALIAS = [['hacienda', ['agencia tributaria', 'hacienda', 'aeat']], ['seguridad social', ['seguridad social', 'inss', 'tesoreria']], ['dgt', ['trafico', 'dgt']], ['trafico', ['trafico', 'dgt']],
+  ['sepe', ['empleo', 'sepe']], ['paro', ['empleo', 'sepe']], ['inem', ['empleo', 'sepe']], ['sae', ['empleo']], ['urgencias', ['hospital', 'urgencia']], ['ambulatorio', ['centro de salud']]];
 const STOPW = new Set(['de', 'del', 'la', 'el', 'los', 'las', 'en', 'y', 'un', 'una', 'a', 'al']);
 let POIS = null, lastPos = null;
 function loadPois() { return POIS ||= fetch(DATA + 'pois.json').then(r => r.ok ? r.json() : null).then(d => { if (!d) return null;
@@ -255,22 +257,27 @@ async function searchPois(q) {
   // tipos de sitio por frase completa, de la más larga a la más corta
   const phrases = []; P.cats.forEach((c, i) => (CAT_WORDS[c] || [norm(c)]).forEach(ph => phrases.push([ph, c])));
   phrases.sort((a, b) => b[0].length - a[0].length);
-  const catNames = new Set();
-  for (const [ph, c] of phrases) { if (text.includes(' ' + ph + ' ')) { catNames.add(c); text = text.replace(' ' + ph + ' ', ' '); } }
+  const alias = [];
+  for (const [w, alts] of ALIAS) if (text.includes(' ' + w + ' ')) { alias.push(alts); text = text.replace(' ' + w + ' ', ' '); }
+  const catNames = new Set(), matched = [];
+  for (const [ph, c] of phrases) { if (text.includes(' ' + ph + ' ')) { catNames.add(c); matched.push(ph); text = text.replace(' ' + ph + ' ', ' '); } }
   const catHit = new Set(P.cats.map((c, i) => catNames.has(c) ? i : -1).filter(i => i >= 0));
   const nameWords = text.split(' ').filter(w => w && !STOPW.has(w));
-  if (!catHit.size && !nameWords.length) return [];
+  if (!catHit.size && !nameWords.length && !alias.length) return [];
   const pos = town ? null : await quickPos();
   const ref = town || pos || { la: SEVILLA[0], lo: SEVILLA[1] }, maxD = town ? 3500 : 45000;
   const out = [];
   for (const p of P.p) {
     if (catHit.size && !catHit.has(p.c)) continue;
     if (!nameWords.every(w => p.s.includes(w) || p.s.includes(w + 's'))) continue;
+    if (!alias.every(alts => alts.some(x => p.s.includes(x)))) continue;
     if (!p.n && !catHit.size) continue;
     const d = dist(ref.la, ref.lo, p.la, p.lo); if (d > maxD) continue;
-    out.push({ p, d, score: nameWords.length && p.s.startsWith(nameWords[0]) ? 0 : 1 });
+    // el nombre contiene el tipo buscado («Centro de Salud…») → antes que clínicas privadas u otros
+    out.push({ p, d, score: (nameWords.length && p.s.startsWith(nameWords[0]) ? 0 : 1) + (matched.length && !matched.some(m => p.s.includes(m)) ? 2 : 0) });
   }
-  out.sort((a, b) => (catHit.size ? 0 : a.score - b.score) || a.d - b.d);
+  // por tipo: primero los que llevan el tipo en el nombre, y dentro, por cercanía
+  out.sort((a, b) => (catHit.size ? (a.score >= 2) - (b.score >= 2) : a.score - b.score) || a.d - b.d);
   const where = town ? `del centro de ${NET.nucleos[town.c]?.[0] || ''}` : pos ? 'de ti' : 'del centro de Sevilla';
   return out.slice(0, 8).map(({ p, d }) => { const cat = P.cats[p.c];
     return { type: 'p', code: `p:${p.la.toFixed(5)},${p.lo.toFixed(5)}`, label: p.n || cat, sub: [p.n ? cat : '', `${fmtDist(d)} ${where}`].filter(Boolean).join(' · '), ico: '📍', la: p.la, lo: p.lo }; });
