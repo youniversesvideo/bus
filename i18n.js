@@ -118,8 +118,8 @@
     'Datos en tiempo real de CityBikes': 'Real-time data from CityBikes', 'No se pudieron cargar las estaciones de Sevici': 'Could not load the Sevici stations',
     '⏱️ El tiempo real de TUSSAM (lo que marcan los paneles de las paradas) solo está en su app oficial, AppTUSSAM: no lo publican en abierto.': "⏱️ TUSSAM's real-time times (what the stop displays show) are only in their official app, AppTUSSAM: they don't publish them openly.",
     'Secciones': 'Sections', '¿No hay autobuses o tienes que esperar demasiado?': 'No buses, or too long a wait?',
-    'El próximo sale dentro de más de 40 min. Si no puedes esperar, pide un taxi:': "The next one leaves in more than 40 min. If you can't wait, call a taxi:",
-    'No encuentro transporte público para este viaje. Pide un taxi:': "I can't find public transport for this trip. Call a taxi:", 'Hoy ya no queda transporte público para este viaje. Pide un taxi:': 'No more public transport today for this trip. Call a taxi:',
+    'El próximo sale dentro de 1 hora o más. ¿Quieres pedir un taxi?': 'The next one leaves in 1 hour or more. Do you want to call a taxi?', '¿Quieres ver cómo llegar andando o en bici?': 'Do you want to see how to get there on foot or by bike?', 'Tiempos aproximados; Google Maps te da el camino exacto.': 'Approximate times; Google Maps gives you the exact way.',
+    'No encuentro transporte público para este viaje. ¿Quieres pedir un taxi?': "I can't find public transport for this trip. Do you want to call a taxi?", 'Hoy ya no queda transporte público para este viaje. ¿Quieres pedir un taxi?': 'No more public transport today for this trip. Do you want to call a taxi?',
     'En los pueblos suele haber también parada de taxi junto al ayuntamiento.': 'In towns there is usually also a taxi rank next to the town hall.', '💶 Precio aproximado: suma de cada tramo con las tarifas oficiales del Consorcio por saltos de zona. Con la tarjeta, los transbordos pueden salir más baratos.': '💶 Approximate price: sum of each leg using the official Consorcio fares by zone hops. With the card, transfers may be cheaper.',
     'Sevilla (centro)': 'Sevilla (centre)', 'ahora': 'now', 'dirección': 'direction', 'hacia': 'towards', 'ruta combinada': 'combined route',
     '⬇︎ Horario PDF': '⬇︎ Timetable PDF', '⬇︎ PDF resumido': '⬇︎ Summary PDF', '🚶 Cómo llegar': '🚶 Directions', 'Sin parar (solo paso)': 'No stop (just pass through)'
@@ -182,6 +182,7 @@
     [/^coge una en (.+) \((\d+) bicis, a (.+)\) y déjala en (.+) \((\d+) huecos, a (.+) de la parada\)\.$/g, 'take one at $1 ($2 bikes, $3 away) and leave it at $4 ($5 free docks, $6 from the stop).'],
     [/^Sevici: (\d+) estaciones \(rojo: con bicis, naranja: sin bicis\)$/g, 'Sevici: $1 stations (red: bikes available, orange: none)'], [/(\d+) bicis · 🅿️ (\d+) huecos/g, '$1 bikes · 🅿️ $2 free docks'],
     [/^⚠️ Los horarios llevan (\d+) días sin actualizarse: puede haber cambios\. Confírmalos en las webs oficiales\.$/g, "⚠️ The timetables haven't been updated for $1 days: there may be changes. Check the official websites."],
+    [/^Andando: (.+)$/g, 'On foot: $1'], [/^En bici: (.+)$/g, 'By bike: $1'],
     // Fechas y días
     [/\b(dom|lun|mar|mié|jue|vie|sáb) (\d+\/\d+)/g, (_, d, n) => WD[d] + ' ' + n],
     [/\((lunes|martes|miércoles|jueves|viernes|sábado|domingo|festivo)\)/g, (_, d) => '(' + WDL[d] + ')'],

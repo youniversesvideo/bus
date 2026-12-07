@@ -644,9 +644,11 @@ async function runPlan(O, D, V, stay, fecha, from, mode, ahora, out, rid, acc = 
   };
   renderAll();
   if (opts.length) { const firstFut = opts.findIndex(j => j.grp === 'tom' || !(isTodayF && j.dep < nowMin())); const k = firstFut < 0 ? 0 : firstFut; toggleOpt($$('.opt[data-i]', list)[k], opts[k], A, B, rid); }
-  const late = mode === 'salir' && (!opts.length || opts.filter(j => j.dep >= from)[0]?.dep - from > 40);
+  const late = mode === 'salir' && (!opts.length || opts.filter(j => j.dep >= from)[0]?.dep - from >= 60);
   if (late || !opts.length) {
-    if (!areaOf(A.lat, A.lon)) $('#extra', out).insertAdjacentHTML('beforeend', taxiCard('¿No hay autobuses o tienes que esperar demasiado?', A.lat, A.lon, opts.length ? `El próximo sale dentro de más de 40 min. Si no puedes esperar, pide un taxi:` : 'No encuentro transporte público para este viaje. Pide un taxi:'));
+    if (!areaOf(A.lat, A.lon)) $('#extra', out).insertAdjacentHTML('beforeend', taxiCard('¿No hay autobuses o tienes que esperar demasiado?', A.lat, A.lon, opts.length ? 'El próximo sale dentro de 1 hora o más. ¿Quieres pedir un taxi?' : 'No encuentro transporte público para este viaje. ¿Quieres pedir un taxi?'));
+    if (!opts.length && dd != null && !A.urban && !B.urban) { const wm = Math.round(dd * ACC.walk.det / ACC.walk.mpm), bm = Math.round(dd * ACC.bike.det / ACC.bike.mpm), u = m => `https://www.google.com/maps/dir/?api=1&origin=${gm(A)}&destination=${gm(B)}&travelmode=${m}`;
+      $('#extra', out).insertAdjacentHTML('beforeend', `<div class="card"><h2>¿Quieres ver cómo llegar andando o en bici?</h2><div class="list">${wm <= 240 ? `<a class="li" href="${u('walking')}" target="_blank" rel="noopener"><span class="ac-ico">🚶</span><span class="grow"><span class="title">Andando: ${fmtDur(wm)}</span><span class="sub">~${fmtDist(Math.round(dd * ACC.walk.det))} · ruta en Google Maps</span></span><span class="chev">↗</span></a>` : ''}<a class="li" href="${u('bicycling')}" target="_blank" rel="noopener"><span class="ac-ico">🚲</span><span class="grow"><span class="title">En bici: ${fmtDur(bm)}</span><span class="sub">~${fmtDist(Math.round(dd * ACC.bike.det))} · ruta en Google Maps</span></span><span class="chev">↗</span></a></div><div class="tiny muted" style="margin-top:6px">Tiempos aproximados; Google Maps te da el camino exacto.</div></div>`); }
     if (!opts.length && mode !== 'llegar') {
       const nd = parseIso(fecha); nd.setDate(nd.getDate() + 1); const next = isoDate(nd);
       loadDay(next).then(d2 => { const o2 = searchTrips(d2.D, A, B, Vv, stay, 4 * 60, 'salir', 1); const t = $('#tmw', out); if (!t) return;
@@ -661,7 +663,7 @@ async function runPlan(O, D, V, stay, fecha, from, mode, ahora, out, rid, acc = 
   const sh = btn('Compartir', () => share(title));
   if (opts.length) { if (mode !== 'sin') { $('#acts0', out).append(earlier); $('#acts', out).append(later); } $('#acts', out).append(pdf, sh); }
   if (opts.length && $('.fare', out)) $('#acts', out).insertAdjacentHTML('afterend', '<div class="tiny muted" style="margin-top:6px">💶 Precio aproximado: suma de cada tramo con las tarifas oficiales del Consorcio por saltos de zona. Con la tarjeta, los transbordos pueden salir más baratos.</div>');
-  if (mode === 'sin' && !opts.some(j => j.grp === 'fut') && isTodayF) $('#extra', out).insertAdjacentHTML('beforeend', taxiCard('¿No hay autobuses o tienes que esperar demasiado?', A.lat, A.lon, 'Hoy ya no queda transporte público para este viaje. Pide un taxi:'));
+  if (mode === 'sin' && !opts.some(j => j.grp === 'fut') && isTodayF) $('#extra', out).insertAdjacentHTML('beforeend', taxiCard('¿No hay autobuses o tienes que esperar demasiado?', A.lat, A.lon, 'Hoy ya no queda transporte público para este viaje. ¿Quieres pedir un taxi?'));
   // Otras provincias: aviso de que la zona está en preparación, con enlaces oficiales
   const aA = areaOf(A.lat, A.lon), aB = areaOf(B.lat, B.lon);
   if (aB) $('#extra', out).insertAdjacentHTML('afterbegin', areaCard(aB, 'Destino'));
