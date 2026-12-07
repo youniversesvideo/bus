@@ -272,7 +272,8 @@ async function searchPois(q, { limit = 8 } = {}) {
   const ref = town || pos || { la: SEVILLA[0], lo: SEVILLA[1] }, maxD = town ? 3500 : 45000;
   const out = [];
   for (const p of P.p) {
-    if (catHit.size && !catHit.has(p.c)) continue;
+    // vías verdes y corredores verdes valen para ir a pie y en bici
+    if (catHit.size && !catHit.has(p.c) && !(p.ri != null && /v[ií]a verde|corredor verde/i.test(p.n) && P.cats.some((c, i) => catHit.has(i) && (c === 'Ruta en bici' || c === 'Sendero')))) continue;
     if (!nameWords.every(w => p.s.includes(w) || p.s.includes(w + 's'))) continue;
     if (!alias.every(alts => alts.some(x => p.s.includes(x)))) continue;
     if (!p.n && !catHit.size) continue;
