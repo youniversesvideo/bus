@@ -1155,6 +1155,12 @@ function openVariants(g) { openSheet(`Línea ${g.n}`, `<div class="small muted" 
 const tile = (g, i) => { const r = g.rs[0], one = g.rs.length === 1;
   return `<${one ? `a href="${routeHref(r)}"` : `button type="button" data-g="${i}"`} class="ltile">${rBadge(r)}<span class="lt">${esc(g.title)}</span>${g.note ? `<span class="ls">${esc(g.note)}${one ? '' : ' ›'}</span>` : ''}</${one ? 'a' : 'button'}>`; };
 
+// Fila de una línea favorita (Líneas y Más)
+function lineItem(id) {
+  if (String(id).startsWith('g:')) { const k = id.slice(2), ri = NET?.routeByKey.get(k); if (ri == null) return ''; const r = NET.routes[ri]; return `<a class="li" href="#/l/${encodeURIComponent(k)}">${rBadge(r)}<span class="grow">${esc(r.t)}</span><span class="chev">›</span></a>`; }
+  const l = S.linea.get(String(id)); return l ? `<a class="li" href="#/linea/${esc(l.idLinea)}">${badge(l)}<span class="grow">${esc(lineTitle(l))}</span><span class="chev">›</span></a>` : '';
+}
+
 async function viewLineas(q, rid) {
   setHeader('Líneas', false);
   main.innerHTML = spinner();
@@ -1672,10 +1678,6 @@ function viewMas() {
   setHeader('Más', false);
   const f = favs();
   const sec = (t, html) => `<div class="card"><h2>${t}</h2><div class="list">${html || '<div class="empty small">Aún no tienes ninguno. Toca ☆ para guardar.</div>'}</div></div>`;
-  const lineItem = id => {
-    if (String(id).startsWith('g:')) { const k = id.slice(2), ri = NET?.routeByKey.get(k); if (ri == null) return ''; const r = NET.routes[ri]; return `<a class="li" href="#/l/${encodeURIComponent(k)}">${rBadge(r)}<span class="grow">${esc(r.t)}</span><span class="chev">›</span></a>`; }
-    const l = S.linea.get(String(id)); return l ? `<a class="li" href="#/linea/${esc(l.idLinea)}">${badge(l)}<span class="grow">${esc(lineTitle(l))}</span><span class="chev">›</span></a>` : '';
-  };
   const stopItem = k => { const i = NET?.byKey.get(k); return i == null ? '' : `<a class="li" href="#/parada/${esc(k)}"><span style="display:flex;gap:3px">${stopModes(i).slice(0, 2).map(modeChip).join('')}</span><span class="grow"><span class="title">${esc(stopName(i))}</span><span class="sub">${esc(nucName(NET.stops[i][4]))}</span></span><span class="chev">›</span></a>`; };
   const favRutas = f.rutas.map(t => `<a class="li" href="#/ruta?${esc(qs(t.q))}"><span class="ac-ico">${ic('nav')}</span><span class="grow title">${esc(t.label)}</span><span class="chev">›</span></a>`).join('') + f.trips.map(t => `<a class="li" href="#/directos?${esc(qs({ o: t.q.o, d: t.q.d }))}"><span class="ac-ico">${ic('bus')}</span><span class="grow title">${esc(t.label)}</span><span class="chev">›</span></a>`).join('');
   const favLin = f.lineas.map(lineItem).join(''), favPar = f.paradas.map(stopItem).join(''), home = store.get('home', null);
