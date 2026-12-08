@@ -199,7 +199,7 @@
     [/^Camina hasta (.+)$/g, 'Walk to $1'], [/^Ve en bici hasta (.+)$/g, 'Cycle to $1'], [/^Sube al (\S+) en (.+)$/g, 'Board the $1 at $2'], [/^Has llegado a (.+)$/g, "You've arrived at $1"],
     [/^Bájate en la /g, 'Get off at the '], [/^próxima$/g, 'next one'], [/^Bájate en /g, 'Get off in '], [/^(\d+) paradas$/g, '$1 stops'], [/^¡Bájate aquí!$/g, 'Get off here!'],
     [/sale a las (\S+) \(en (.+?)\)/g, 'leaves at $1 (in $2)'], [/ · el (\S+) sale a las (\S+)/g, ' · the $1 leaves at $2'], [/(\d+) min de margen/g, '$1 min to spare'], [/^¡date prisa!$/g, 'hurry up!'], [/^vas justo \((\d+) min de margen\)$/g, "you're cutting it close ($1 min to spare)"],
-    [/llegada prevista (\S+)/g, 'expected arrival $1'], [/ · paso (\d+) de (\d+)/g, ' · step $1 of $2'], [/ · dirección /g, ' · towards '],
+    [/llegada prevista (\S+)/g, 'expected arrival $1'], [/ · paso (\d+) de (\d+)/g, ' · step $1 of $2'], [/ · dirección /g, ' · towards '], [/ · bájate en /g, ' · get off at '],
     // Fechas y días
     [/\b(dom|lun|mar|mié|jue|vie|sáb) (\d+\/\d+)/g, (_, d, n) => WD[d] + ' ' + n],
     [/\((lunes|martes|miércoles|jueves|viernes|sábado|domingo|festivo)\)/g, (_, d) => '(' + WDL[d] + ')'],

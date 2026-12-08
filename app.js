@@ -930,7 +930,8 @@ async function startFollow(el, parts) {
   stopFollow();
   const L = el._L, map = el._lmap, steps = followSteps(parts);
   if (!el.classList.contains('mapfs')) el.querySelector('.fsbtn')?.click();
-  const F = FOLLOW = { el, map, steps, cur: 0, follow: true, warned: new Set(), ac: null, wake: null, watch: null, me: null, acc: null, last: null };
+  const fq = parseHash().q.f, today = !fq || fq === isoToday();
+  const F = FOLLOW = { el, map, steps, cur: 0, today, follow: true, warned: new Set(), ac: null, wake: null, watch: null, me: null, acc: null, last: null };
   try { F.ac = new (window.AudioContext || window.webkitAudioContext)(); } catch { }
   const keepAwake = async () => { try { if ('wakeLock' in navigator && document.visibilityState === 'visible') F.wake = await navigator.wakeLock.request('screen'); } catch { } };
   keepAwake(); F.onVis = () => { if (document.visibilityState === 'visible' && FOLLOW === F) keepAwake(); }; document.addEventListener('visibilitychange', F.onVis);
@@ -948,14 +949,14 @@ async function startFollow(el, parts) {
       const d = dTo(s.to), mins = d != null ? Math.max(1, Math.round(d * 1.3 / (s.bike ? 230 : 75))) : null;
       ico = s.bike ? '🚲' : '🚶'; t = `${s.bike ? 'Ve en bici' : 'Camina'} hasta ${esc(s.name)}`;
       sub = d != null ? `${fmtDist(Math.round(d))} · ~${mins} min` : '';
-      if (s.dep != null) { const margin = s.dep - now - (mins || 0); sub += ` · el ${esc(s.line)} sale a las ${fmt(s.dep)}` + (mins != null ? (margin < 0 ? ` · <b class="warnt">¡date prisa!</b>` : margin <= 3 ? ` · <b class="warnt">vas justo (${margin} min de margen)</b>` : ` · ${margin} min de margen`) : ''); }
+      if (s.dep != null) { const margin = s.dep - now - (mins || 0); sub += ` · el ${esc(s.line)} sale a las ${fmt(s.dep)}` + (mins != null && F.today ? (margin < 0 ? ` · <b class="warnt">¡date prisa!</b>` : margin <= 3 ? ` · <b class="warnt">vas justo (${margin} min de margen)</b>` : ` · ${margin} min de margen`) : ''); }
     } else if (s.kind === 'ride') {
       const l = s.l, last = l.stops.length - 1; let k = 0, best = Infinity;
       if (p) s.pts.forEach((q, i) => { const d = dTo(q); if (d < best) { best = d; k = i; } });
       const aboard = p && (k > 0 || best > 120 && F.speed > 3);
       const left = last - k, dA = dTo(s.pts[last]);
       ico = '🚌';
-      if (!aboard) { t = `Sube al ${esc(s.r.n)} en ${esc(stopName(l.stops[0]))}`; sub = `sale a las ${fmt(l.dep)}${l.dep - now >= 0 ? ` (en ${fmtDur(l.dep - now)})` : ''} · dirección ${esc(stopName(l.stops[last]))}`; }
+      if (!aboard) { t = `Sube al ${esc(s.r.n)} en ${esc(stopName(l.stops[0]))}`; sub = `sale a las ${fmt(l.dep)}${F.today && l.dep - now >= 0 ? ` (en ${fmtDur(l.dep - now)})` : ''} · dirección ${esc(l.h || stopName(l.stops[last]))} · bájate en ${esc(stopName(l.stops[last]))}`; }
       else if (left <= 0 || dA < 120) { t = `<b>¡Bájate aquí!</b> ${esc(stopName(l.stops[last]))}`; sub = `llegada prevista ${fmt(l.arr)}`; if (!F.warned.has(F.cur + 'b')) { F.warned.add(F.cur + 'b'); navigator.vibrate?.([300, 150, 300, 150, 300]); beep(); } }
       else { t = left === 1 ? `Bájate en la <b>próxima</b>: ${esc(stopName(l.stops[last]))}` : `Bájate en <b>${left} paradas</b>: ${esc(stopName(l.stops[last]))}`; sub = `${esc(s.r.n)} · llegada prevista ${fmt(l.arr)}${dA != null ? ' · a ' + fmtDist(Math.round(dA)) : ''}`;
         if (left === 1 && !F.warned.has(F.cur + 'a')) { F.warned.add(F.cur + 'a'); navigator.vibrate?.([200, 100, 200]); beep(); } }
