@@ -861,9 +861,10 @@ function toggleOpt(el, j, A, B, rid) {
     const parts = j.parts || [{ j, A, B }];
     d.innerHTML = parts.map((p, k) => (k ? `<div class="viabox">📍 <b>Parada en ${esc(p.A.label)}</b><br><span class="small">Llegas a las ${fmt(parts[k - 1].j.arr)} · ${j.legs.find(l => l.type === 'via').stay ? 'te quedas ' + fmtDur(j.legs.find(l => l.type === 'via').stay) + ' · ' : ''}sigues a las ${fmt(p.j.dep)}</span></div>` : '') + timeline(p.j, p.A, p.B)).join('')
       + `<div class="map small"></div>`
-      + `<div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap"><a class="btn sm" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&origin=${gmLoc(parts[0].A)}&destination=${gmLoc(parts[parts.length - 1].B)}&travelmode=transit">🗺️ Ruta completa en Google Maps ↗</a></div><div class="tiny muted" style="margin-top:4px">Google Maps calcula su propia combinación en transporte público; puede no ser exactamente esta${parts.length > 1 ? ' y no incluye la parada intermedia' : ''}.</div>`;
+      + `<div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap"><button type="button" class="btn sm pri followbtn">🧭 Seguir la ruta</button><a class="btn sm" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&origin=${gmLoc(parts[0].A)}&destination=${gmLoc(parts[parts.length - 1].B)}&travelmode=transit">🗺️ Ruta completa en Google Maps ↗</a></div><div class="tiny muted" style="margin-top:4px">Google Maps calcula su propia combinación en transporte público; puede no ser exactamente esta${parts.length > 1 ? ' y no incluye la parada intermedia' : ''}.</div>`;
     drawJourney($('.map', d), parts, rid);
     fillSevici(d);
+    $('.followbtn', d).onclick = () => startFollow($('.map', d), parts);
   }
 }
 function timeline(j, A, B) {
@@ -902,6 +903,91 @@ async function routed(profile, pts) {
   })().catch(() => null);
   ROUTED.set(key, pr); return pr;
 }
+/* ---------- Seguimiento de la ruta con el GPS (mientras la página está abierta) ---------- */
+let FOLLOW = null;
+function beep() { try { const ac = FOLLOW?.ac; if (!ac) return; const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 880; o.connect(g); g.connect(ac.destination); g.gain.setValueAtTime(.25, ac.currentTime); g.gain.exponentialRampToValueAtTime(.001, ac.currentTime + .5); o.start(); o.stop(ac.currentTime + .5); } catch { } }
+function followSteps(parts) {
+  const st = [], ll = i => [NET.lat[i], NET.lon[i]];
+  parts.forEach(({ j, A, B }, k) => {
+    j.legs.forEach((l, x) => {
+      const next = j.legs.slice(x + 1).find(y => y.type === 'ride');
+      if (l.type === 'walk') {
+        if (l.first && !(l.w > 0)) return;
+        const to = l.final ? (B.lat != null ? [B.lat, B.lon] : null) : ll(l.to), name = l.final ? (k === parts.length - 1 ? B.label : 'la parada intermedia') : stopName(l.to);
+        if (!to) return;
+        st.push({ kind: 'walk', bike: !!l.bike, to, name, dep: next?.dep, line: next ? NET.routes[next.r].n : '' });
+      } else if (l.type === 'ride') {
+        st.push({ kind: 'ride', l, r: NET.routes[l.r], pts: l.stops.map(ll) });
+      }
+    });
+  });
+  st.push({ kind: 'end', name: parts[parts.length - 1].B.label });
+  return st;
+}
+async function startFollow(el, parts) {
+  if (!navigator.geolocation) { toast('Este navegador no permite usar la ubicación'); return; }
+  if (!el._lmap) { toast('Espera a que cargue el mapa'); return; }
+  stopFollow();
+  const L = el._L, map = el._lmap, steps = followSteps(parts);
+  if (!el.classList.contains('mapfs')) el.querySelector('.fsbtn')?.click();
+  const F = FOLLOW = { el, map, steps, cur: 0, follow: true, warned: new Set(), ac: null, wake: null, watch: null, me: null, acc: null, last: null };
+  try { F.ac = new (window.AudioContext || window.webkitAudioContext)(); } catch { }
+  const keepAwake = async () => { try { if ('wakeLock' in navigator && document.visibilityState === 'visible') F.wake = await navigator.wakeLock.request('screen'); } catch { } };
+  keepAwake(); F.onVis = () => { if (document.visibilityState === 'visible' && FOLLOW === F) keepAwake(); }; document.addEventListener('visibilitychange', F.onVis);
+  const panel = document.createElement('div'); panel.className = 'followpanel'; panel.setAttribute('role', 'status'); panel.setAttribute('aria-live', 'polite');
+  panel.innerHTML = `<div class="fstep"><div class="fico">🧭</div><div class="grow"><div class="ftitle">Buscando tu ubicación…</div><div class="fsub small"></div></div></div><div class="row" style="gap:6px;margin-top:8px"><button type="button" class="btn sm" data-a="prev" aria-label="Paso anterior">‹</button><button type="button" class="btn sm grow" data-a="center">◎ Centrar</button><button type="button" class="btn sm" data-a="next" aria-label="Paso siguiente">›</button><button type="button" class="btn sm" data-a="stop">Terminar</button></div><div class="tiny muted" style="margin-top:6px">Mantén esta pantalla abierta: con el móvil bloqueado el navegador no da la ubicación. Horarios programados, no en tiempo real.</div>`;
+  el.appendChild(panel); L.DomEvent.disableClickPropagation(panel); L.DomEvent.disableScrollPropagation(panel); F.panel = panel;
+  panel.onclick = e => { const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
+    if (a === 'stop') return stopFollow(); if (a === 'center') { F.follow = true; if (F.last) map.setView(F.last, Math.max(map.getZoom(), 16)); return; }
+    F.cur = Math.max(0, Math.min(steps.length - 1, F.cur + (a === 'next' ? 1 : -1))); render(); };
+  map.on('dragstart', F.onDrag = () => { F.follow = false; });
+  const render = () => {
+    const s = steps[F.cur], p = F.last, now = nowMin(); let ico = '🧭', t = '', sub = '';
+    const dTo = q => p ? dist(p[0], p[1], q[0], q[1]) : null;
+    if (s.kind === 'walk') {
+      const d = dTo(s.to), mins = d != null ? Math.max(1, Math.round(d * 1.3 / (s.bike ? 230 : 75))) : null;
+      ico = s.bike ? '🚲' : '🚶'; t = `${s.bike ? 'Ve en bici' : 'Camina'} hasta ${esc(s.name)}`;
+      sub = d != null ? `${fmtDist(Math.round(d))} · ~${mins} min` : '';
+      if (s.dep != null) { const margin = s.dep - now - (mins || 0); sub += ` · el ${esc(s.line)} sale a las ${fmt(s.dep)}` + (mins != null ? (margin < 0 ? ` · <b class="warnt">¡date prisa!</b>` : margin <= 3 ? ` · <b class="warnt">vas justo (${margin} min de margen)</b>` : ` · ${margin} min de margen`) : ''); }
+    } else if (s.kind === 'ride') {
+      const l = s.l, last = l.stops.length - 1; let k = 0, best = Infinity;
+      if (p) s.pts.forEach((q, i) => { const d = dTo(q); if (d < best) { best = d; k = i; } });
+      const aboard = p && (k > 0 || best > 120 && F.speed > 3);
+      const left = last - k, dA = dTo(s.pts[last]);
+      ico = '🚌';
+      if (!aboard) { t = `Sube al ${esc(s.r.n)} en ${esc(stopName(l.stops[0]))}`; sub = `sale a las ${fmt(l.dep)}${l.dep - now >= 0 ? ` (en ${fmtDur(l.dep - now)})` : ''} · dirección ${esc(stopName(l.stops[last]))}`; }
+      else if (left <= 0 || dA < 120) { t = `<b>¡Bájate aquí!</b> ${esc(stopName(l.stops[last]))}`; sub = `llegada prevista ${fmt(l.arr)}`; if (!F.warned.has(F.cur + 'b')) { F.warned.add(F.cur + 'b'); navigator.vibrate?.([300, 150, 300, 150, 300]); beep(); } }
+      else { t = left === 1 ? `Bájate en la <b>próxima</b>: ${esc(stopName(l.stops[last]))}` : `Bájate en <b>${left} paradas</b>: ${esc(stopName(l.stops[last]))}`; sub = `${esc(s.r.n)} · llegada prevista ${fmt(l.arr)}${dA != null ? ' · a ' + fmtDist(Math.round(dA)) : ''}`;
+        if (left === 1 && !F.warned.has(F.cur + 'a')) { F.warned.add(F.cur + 'a'); navigator.vibrate?.([200, 100, 200]); beep(); } }
+    } else { ico = '🏁'; t = `Has llegado a ${esc(s.name)}`; sub = 'Toca «Terminar» para cerrar el seguimiento.'; }
+    panel.querySelector('.fico').textContent = ico; panel.querySelector('.ftitle').innerHTML = t; panel.querySelector('.fsub').innerHTML = sub + ` <span class="muted">· paso ${F.cur + 1} de ${steps.length}</span>`;
+  };
+  // avanzar solo cuando se llega al objetivo de cada paso
+  const advance = () => {
+    const s = steps[F.cur], p = F.last; if (!p) return;
+    if (s.kind === 'walk' && dist(p[0], p[1], s.to[0], s.to[1]) < 35) { F.cur++; navigator.vibrate?.(150); }
+    else if (s.kind === 'ride') { const q = s.pts[s.pts.length - 1]; const d = dist(p[0], p[1], q[0], q[1]); if (d < 60) F.atStop = true; else if (F.atStop && d > 90) { F.atStop = false; F.cur++; } }
+  };
+  F.watch = navigator.geolocation.watchPosition(pos => {
+    if (FOLLOW !== F) return;
+    const p = [pos.coords.latitude, pos.coords.longitude], a = pos.coords.accuracy || 30; F.speed = pos.coords.speed || 0;
+    F.last = p;
+    if (!F.me) { F.acc = L.circle(p, { radius: a, color: '#1a73e8', weight: 1, fillOpacity: .12 }).addTo(map); F.me = L.marker(p, { icon: L.divIcon({ className: '', html: '<div class="medot"></div>', iconSize: [20, 20], iconAnchor: [10, 10] }), zIndexOffset: 1000 }).addTo(map); map.setView(p, 16); }
+    else { F.me.setLatLng(p); F.acc.setLatLng(p).setRadius(a); if (F.follow) map.panTo(p, { animate: true }); }
+    advance(); render();
+  }, err => { panel.querySelector('.ftitle').textContent = err.code === 1 ? 'Sin permiso de ubicación' : 'No consigo tu ubicación'; panel.querySelector('.fsub').textContent = err.code === 1 ? 'Activa la ubicación para esta web en los ajustes del navegador.' : 'Prueba al aire libre o espera unos segundos.'; },
+  { enableHighAccuracy: true, maximumAge: 3000, timeout: 20000 });
+  F.render = render; render();
+}
+function stopFollow() {
+  const F = FOLLOW; if (!F) return; FOLLOW = null;
+  try { navigator.geolocation.clearWatch(F.watch); } catch { }
+  try { F.wake?.release(); } catch { } document.removeEventListener('visibilitychange', F.onVis);
+  try { F.ac?.close(); } catch { }
+  F.panel?.remove(); F.me?.remove(); F.acc?.remove(); F.map.off('dragstart', F.onDrag);
+  if (F.el.classList.contains('mapfs')) F.el.querySelector('.fsbtn')?.click();
+}
+window.addEventListener('hashchange', stopFollow);
 // Texto de origen/destino para Google Maps (coordenadas, o el nombre del pueblo)
 const gmLoc = x => x.kind === 'n' || x.big || x.lat == null ? encodeURIComponent(String(x.label || '').replace(' (centro)', '') + ', Sevilla') : `${x.lat},${x.lon}`;
 // Botón de pantalla completa para cualquier mapa
@@ -909,7 +995,7 @@ function addFullscreen(L, map, el) {
   const c = L.control({ position: 'topright' });
   c.onAdd = () => { const b = L.DomUtil.create('button', 'maploc fsbtn'); b.type = 'button'; b.innerHTML = '⛶'; b.title = 'Pantalla completa'; b.setAttribute('aria-label', b.title);
     const set = on => { el.classList.toggle('mapfs', on); document.body.classList.toggle('noscroll', on); b.innerHTML = on ? '✕' : '⛶'; b.title = on ? 'Salir de pantalla completa' : 'Pantalla completa'; b.setAttribute('aria-label', b.title); setTimeout(() => map.invalidateSize(), 60); setTimeout(() => map.invalidateSize(), 350); };
-    b.onclick = e => { e.stopPropagation(); set(!el.classList.contains('mapfs')); };
+    b.onclick = e => { e.stopPropagation(); const on = !el.classList.contains('mapfs'); set(on); if (!on && FOLLOW?.el === el) stopFollow(); };
     const esc2 = e => { if (e.key === 'Escape' && el.classList.contains('mapfs')) set(false); }; document.addEventListener('keydown', esc2);
     window.addEventListener('hashchange', () => { if (el.classList.contains('mapfs')) set(false); });
     L.DomEvent.disableClickPropagation(b); return b; };
@@ -919,6 +1005,7 @@ async function drawJourney(el, parts, rid) {
   try {
     const L = await getLeaflet(); if (rid !== renderId || !el.isConnected) return;
     const map = L.map(el, { zoomControl: false, attributionControl: true }); tiles(L, map); L.control.zoom({ position: 'topright' }).addTo(map); addFullscreen(L, map, el);
+    el._lmap = map; el._L = L;
     const pts = [], later = []; const ll = i => [NET.lat[i], NET.lon[i]];
     const pathLen = a => a.reduce((s2, p, i) => i ? s2 + dist(a[i - 1][0], a[i - 1][1], p[0], p[1]) : 0, 0);
     map.attributionControl.addAttribution('Rutas: <a href="https://routing.openstreetmap.de" target="_blank" rel="noopener">OSRM / FOSSGIS</a>');
