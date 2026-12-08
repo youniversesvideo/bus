@@ -133,6 +133,11 @@
     'Sevilla (centro)': 'Sevilla (centre)', 'ahora': 'now', 'dirección': 'direction', 'hacia': 'towards', 'ruta combinada': 'combined route',
     '⬇︎ Horario PDF': '⬇︎ Timetable PDF', '⬇︎ PDF resumido': '⬇︎ Summary PDF', '🚶 Cómo llegar': '🚶 Directions', 'Sin parar (solo paso)': 'No stop (just pass through)'
   };
+  // Los textos que llevaban un emoji delante ahora llevan un icono aparte: también se buscan sin él
+  for (const [k, v] of Object.entries(EXACT)) { const k2 = k.replace(/^[^\p{L}\p{N}¿¡«"(]+/u, ''), v2 = v.replace(/^[^\p{L}\p{N}¿¡«"(]+/u, ''); if (k2 !== k && k2 && EXACT[k2] == null) EXACT[k2] = v2; }
+  Object.assign(EXACT, { 'Precio': 'Price', 'según Renfe/ALSA': 'set by Renfe/ALSA', 'A casa': 'Home', 'Ruta Verde es una app no oficial, creada por un amante de la naturaleza y del transporte público ·': 'Ruta Verde is an unofficial app, made by a lover of nature and public transport ·',
+    'Tu ruta en transporte público por Sevilla y su área': 'Your public transport route around Seville and its area',
+    'Precio aproximado: suma de cada tramo con las tarifas oficiales del Consorcio por saltos de zona. Con la tarjeta, los transbordos pueden salir más baratos.': 'Approximate price: sum of each leg using the official Consorcio fares by zone hops. With the card, transfers may be cheaper.' });
   const WD = { dom: 'Sun', lun: 'Mon', mar: 'Tue', 'mié': 'Wed', jue: 'Thu', vie: 'Fri', 'sáb': 'Sat' };
   const WDL = { lunes: 'Monday', martes: 'Tuesday', 'miércoles': 'Wednesday', jueves: 'Thursday', viernes: 'Friday', 'sábado': 'Saturday', domingo: 'Sunday', festivo: 'public holiday' };
   const NOUNS = { 'autobús': 'buses', metro: 'metros', tren: 'trains', 'tranvía': 'trams' };
@@ -200,6 +205,9 @@
     [/^Bájate en la /g, 'Get off at the '], [/^próxima$/g, 'next one'], [/^Bájate en /g, 'Get off in '], [/^(\d+) paradas$/g, '$1 stops'], [/^¡Bájate aquí!$/g, 'Get off here!'],
     [/sale a las (\S+) \(en (.+?)\)/g, 'leaves at $1 (in $2)'], [/ · el (\S+) sale a las (\S+)/g, ' · the $1 leaves at $2'], [/(\d+) min de margen/g, '$1 min to spare'], [/^¡date prisa!$/g, 'hurry up!'], [/^vas justo \((\d+) min de margen\)$/g, "you're cutting it close ($1 min to spare)"],
     [/llegada prevista (\S+)/g, 'expected arrival $1'], [/ · paso (\d+) de (\d+)/g, ' · step $1 of $2'], [/ · dirección /g, ' · towards '], [/ · bájate en /g, ' · get off at '],
+    [/^~(.+) con tarjeta · (.+) en billete(.*)$/g, '~$1 with card · $2 single ticket$3'], [/^Sevici:$/g, 'Sevici:'],
+    [/^Ver en el mapa las paradas cerca de «(.+)» ›$/g, 'See stops near "$1" on the map ›'], [/^(\d+) bicis · $/g, '$1 bikes · '], [/^(\d+) huecos$/g, '$1 free docks'],
+    [/^Si se te pasa el último$/g, 'If you miss the last one'], [/^Los horarios llevan (\d+) días sin actualizarse: puede haber cambios\. Confírmalos en las webs oficiales\.$/g, "The timetables haven't been updated for $1 days: there may be changes. Check the official websites."],
     // Fechas y días
     [/\b(dom|lun|mar|mié|jue|vie|sáb) (\d+\/\d+)/g, (_, d, n) => WD[d] + ' ' + n],
     [/\((lunes|martes|miércoles|jueves|viernes|sábado|domingo|festivo)\)/g, (_, d) => '(' + WDL[d] + ')'],
