@@ -596,7 +596,7 @@ async function viewRuta(q, rid) {
   <form class="card" id="f" autocomplete="off">
     <div class="field"><input type="text" id="d" class="bigin" placeholder="Un sitio, calle, parada o pueblo" value="${esc(labelOf(D))}" aria-label="Destino"></div>
     <div class="fromrow"><span class="lbl" style="margin:0">Desde</span><div class="field" style="flex:1"><input type="text" id="o" placeholder="Pueblo, parada o dirección" value="${esc(labelOf(O))}" aria-label="Origen"><button type="button" class="btn icon" id="lo" title="Mi ubicación" aria-label="Usar mi ubicación como origen">${ic('pin')}</button></div><button type="button" class="swap2" id="sw" title="Intercambiar" aria-label="Intercambiar origen y destino">⇅</button></div>
-    <div class="acclbl">Tramo hasta la parada y desde la última hasta el destino</div><div class="fromrow accsel"><select id="acm" aria-label="Cómo llegas a la parada"><option value="walk" ${acc.m === 'walk' ? 'selected' : ''}>Andando</option><option value="bike" ${acc.m === 'bike' ? 'selected' : ''}>En bici</option></select><select id="acr" aria-label="Distancia máxima hasta la parada">${[10, 15, 20, 30, 45, 60, 90].map(r => `<option value="${r}" ${r === acc.r ? 'selected' : ''}>máx. ${r} min</option>`).join('')}</select></div>
+    <div class="acclbl">Tramo hasta la parada y desde la última hasta el destino</div><div class="fromrow accsel"><input type="hidden" id="acm" value="${acc.m}"><div class="seg accmode" role="radiogroup" aria-label="Cómo llegas a la parada">${[['walk', 'Andando'], ['bike', 'En bici']].map(([v, t]) => `<button type="button" role="radio" data-am="${v}" aria-checked="${acc.m === v}" class="${acc.m === v ? 'on' : ''}">${ic(v)} ${t}</button>`).join('')}</div><select id="acr" aria-label="Distancia máxima hasta la parada">${[10, 15, 20, 30, 45, 60, 90].map(r => `<option value="${r}" ${r === acc.r ? 'selected' : ''}>máx. ${r} min</option>`).join('')}</select></div>
     <div id="viarow" ${V ? '' : 'hidden'}>
       <div class="fromrow"><span class="lbl" style="margin:0">Parada</span><div class="field" style="flex:1"><input type="text" id="v" placeholder="Sitio intermedio (opcional)" value="${esc(labelOf(V))}" aria-label="Parada intermedia"></div><button type="button" class="swap2" id="vx" title="Quitar parada" aria-label="Quitar parada intermedia">✕</button></div>
       <div class="fromrow"><span class="lbl" style="margin:0">Me quedo</span><select id="vs" aria-label="Tiempo en la parada intermedia">${[0, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240].map(m => `<option value="${m}" ${m === stay ? 'selected' : ''}>${m ? fmtDur(m) : 'Sin parar (solo paso)'}</option>`).join('')}</select></div>
@@ -611,7 +611,8 @@ async function viewRuta(q, rid) {
     <button class="btn pri block" style="margin-top:10px">Cómo llegar</button>
   </form>
   <div id="res"></div>`;
-  autocomplete($('#o'), it => O = it); autocomplete($('#d'), it => D = it, { mapAll: true }); autocomplete($('#v'), it => V = it);
+  autocomplete($('#o'), it => O = it); $$('.accmode [data-am]').forEach(b => b.onclick = () => { $('#acm').value = b.dataset.am; $$('.accmode [data-am]').forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-checked', String(on)); }); });
+  autocomplete($('#d'), it => D = it, { mapAll: true }); autocomplete($('#v'), it => V = it);
   let curMode = mode;
   const syncMode = () => { $('#h').hidden = curMode === 'sin'; $('#fe').style.flex = curMode === 'sin' ? '1' : ''; };
   $$('[data-mo]').forEach(b => b.onclick = () => { curMode = b.dataset.mo; $$('[data-mo]').forEach(x => x.classList.toggle('on', x === b)); syncMode(); });
