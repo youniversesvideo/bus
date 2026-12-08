@@ -14,7 +14,7 @@
     'Paradas y estaciones': 'Stops and stations', 'Favoritos': 'Favourites', 'Más información': 'More information',
     // Formulario de ruta
     '¿A dónde quieres ir?': 'Where do you want to go?', 'Tu ruta en transporte público por Sevilla y su área 🌿': 'Your public transport route around Seville and its area 🌿',
-    'Desde': 'From', 'Hasta': 'To', 'Destino': 'Destination', 'Origen': 'Origin', 'Tramo hasta la parada y desde la última hasta el destino': 'Walk or ride to the first stop and from the last stop to your destination',
+    'Desde': 'From', 'Hasta': 'To', 'Destino': 'Destination', 'Origen': 'Origin', 'Cómo llegas a la parada y desde la última (tiempo máximo)': 'How you get to the stop and from the last one (maximum time)',
     '🚶 Andando': '🚶 Walking', '🚲 En bici': '🚲 By bike', '＋ Añadir una parada intermedia': '＋ Add a stop on the way',
     'Salir a las': 'Leave at', 'Llegar antes de': 'Arrive by', 'Sin hora': 'Any time', 'Cómo llegar': 'Get directions',
     'Hoy': 'Today', 'Mañana': 'Tomorrow', 'Mi ubicación': 'My location', '📍 Mi ubicación': '📍 My location',
