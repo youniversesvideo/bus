@@ -332,6 +332,12 @@ async function photon(q, { la = SEVILLA[0], lo = SEVILLA[1], bbox = '-7.6,35.9,-
     const sub = [p.name && p.street ? p.street + (p.housenumber ? ' ' + p.housenumber : '') : '', p.city || p.county].filter(Boolean).join(', ');
     return { type: 'p', code: `p:${lat.toFixed(5)},${lon.toFixed(5)}`, label, sub: sub || 'Dirección', ico: '' + ic('pin') + '', la: lat, lo: lon, k: p.osm_key + ':' + p.osm_value }; }).filter(x => x.label);
 }
+async function nominatim(q, signal) {
+  const u = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=es&viewbox=-6.6,37.0,-5.5,37.7&q=${encodeURIComponent(q)}`;
+  const r = await fetch(u, { signal: AbortSignal.any ? AbortSignal.any([signal, AbortSignal.timeout(5000)]) : signal }); const j = await r.json();
+  return j.map(x => { const a = x.address || {}, la = +x.lat, lo = +x.lon; const name = x.name || x.display_name.split(',')[0];
+    return { type: 'p', code: `p:${la.toFixed(5)},${lo.toFixed(5)}`, label: name, sub: x.display_name.split(',').slice(1, 3).join(',').trim(), ico: ic('pin'), la, lo }; });
+}
 async function searchAddress(q) {
   if (norm(q).length < 4) return [];
   geoCtl?.abort(); geoCtl = new AbortController(); const sig = geoCtl.signal;
@@ -344,7 +350,9 @@ async function searchAddress(q) {
     const jobs = [mineP, mine0.length >= 5 ? Promise.resolve([]) : photon(q, {}, AbortSignal.any ? AbortSignal.any([sig, AbortSignal.timeout(3500)]) : sig).catch(() => [])];
 
     const [mine, ph] = await Promise.all(jobs);
-    const res = mine.concat(ph.filter(x => !mine.some(m => dist(m.la, m.lo, x.la, x.lo) < 60)));
+    let ph2 = ph;
+    if (!ph2.length && !mine.length && /\d|calle|c\/|avda|avenida|plaza|urb/i.test(q)) ph2 = await nominatim(q, sig).catch(() => []);
+    const res = mine.concat(ph2.filter(x => !mine.some(m => dist(m.la, m.lo, x.la, x.lo) < 60)));
     // quitar aparcamientos si no se buscan, repetidos y, si hay pueblo, ordenar por cercanía a él
     const wantPark = /parking|aparcamiento/.test(norm(q)), seen = new Set();
     let out = res.filter(x => (wantPark || !/parking|aparcamiento/i.test(x.label) && x.k !== 'amenity:parking') && !seen.has(x.label + '|' + x.code.slice(0, 9)) && seen.add(x.label + '|' + x.code.slice(0, 9)));
@@ -379,6 +387,29 @@ function autocomplete(input, onPick, { withAddress = true, mapAll = false } = {}
   });
   box.addEventListener('mousedown', e => { e.preventDefault(); const m = e.target.closest('.ac-map'); if (m) { location.hash = m.getAttribute('href'); return; } const b = e.target.closest('.ac-item'); if (b) pick(all()[+b.dataset.i]); });
   input.addEventListener('blur', () => setTimeout(() => box.hidden = true, 200));
+}
+/* ---------- Guardar la casa: ubicación actual o punto elegido en el mapa ---------- */
+async function placeName(la, lo) {
+  try { const r = await fetch(`https://photon.komoot.io/reverse?lat=${la}&lon=${lo}&lang=default`, { signal: AbortSignal.timeout(5000) }); const p = (await r.json()).features?.[0]?.properties;
+    if (p) { const st = [p.street || p.name, p.housenumber].filter(Boolean).join(' '); const town = p.city || p.town || p.village || p.county; if (st) return town ? `${st}, ${town}` : st; } } catch { }
+  return 'Mi casa';
+}
+async function saveHomeAt(la, lo, label) { const name = label || await placeName(la, lo); store.set('home', { code: `p:${la.toFixed(5)},${lo.toFixed(5)}`, label: name }); toast('Casa guardada: ' + name); return name; }
+async function homeFromLocation(after) {
+  try { toast('Buscando tu ubicación…'); const c = await locate(); await saveHomeAt(c.latitude, c.longitude); after?.(); } catch (e) { toast(e.message || 'No se pudo obtener tu ubicación'); }
+}
+async function pickHomeOnMap(after) {
+  const L = await getLeaflet();
+  const wrap = document.createElement('div'); wrap.className = 'homepick';
+  wrap.innerHTML = `<div class="map mapfs" id="hpmap"></div><div class="hpcross" aria-hidden="true">${ICON.home}</div><div class="followpanel"><div class="ftitle">Mueve el mapa hasta tu casa</div><div class="small muted" style="margin-top:2px">La casa queda en el centro de la pantalla. Acércate todo lo que puedas.</div><div class="row" style="gap:6px;margin-top:10px"><button type="button" class="btn sm" id="hpx">Cancelar</button><button type="button" class="btn sm" id="hploc">${ic('pin')} Ir a mi ubicación</button><button type="button" class="btn sm pri grow" id="hpok">Guardar aquí</button></div></div>`;
+  document.body.appendChild(wrap); document.body.classList.add('noscroll');
+  const h = store.get('home', null), start = h?.code?.startsWith('p:') ? h.code.slice(2).split(',').map(Number) : SEVILLA;
+  const map = L.map($('#hpmap', wrap), { zoomControl: false }).setView(start, h ? 17 : 13); tiles(L, map); L.control.zoom({ position: 'topright' }).addTo(map);
+  const close = () => { wrap.remove(); document.body.classList.remove('noscroll'); window.removeEventListener('hashchange', close); };
+  window.addEventListener('hashchange', close);
+  $('#hpx', wrap).onclick = close;
+  $('#hploc', wrap).onclick = async () => { try { const c = await locate(); map.setView([c.latitude, c.longitude], 18); } catch (e) { toast(e.message || 'No se pudo obtener tu ubicación'); } };
+  $('#hpok', wrap).onclick = async () => { if (map.getZoom() < 15) { toast('Acércate más para marcar tu casa con precisión'); map.setZoom(16); return; } const c = map.getCenter(); $('#hpok', wrap).disabled = true; await saveHomeAt(c.lat, c.lng); close(); after?.(); };
 }
 function locate() {
   return new Promise((res, rej) => {
@@ -647,11 +678,13 @@ async function viewRuta(q, rid) {
   const res = $('#res');
   if (O && D && O.code !== 'loc') { await runPlan(O, D, V, stay, fecha, toMin(hora), mode, ahora, res, rid, acc); return; }
   const rdest = store.get('recentDest', []), home = store.get('home', null);
-  res.innerHTML = `<div class="card"><div class="hdr"><div class="grow"><h2>${ic('home')} ${home ? 'Volver a casa' : 'Tu casa'}</h2><div class="small muted">${home ? esc(home.label) : 'Busca tu casa como destino y toca ' + ic('home') + ' en el resultado para guardarla. Después, con un toque, tendrás la vuelta desde donde estés.'}</div></div>${home ? '<button class="btn" id="gohome" type="button">A casa ›</button>' : ''}</div></div><div id="lastc"></div>` + (rdest.length ? `<div class="card"><h2>Destinos recientes</h2><div class="chips">${rdest.map(r => `<button class="chipbtn" data-code="${esc(r.code)}" data-label="${esc(r.label)}">${esc(r.label)}</button>`).join('')}</div></div>` : '') + (recent.length ? `<div class="card"><h2>Recientes</h2><div class="list">${recent.map(r => `<a class="li" href="#/ruta?${esc(qs(r.q))}"><span class="ac-ico">${ic('clock')}</span><span class="grow title">${esc(r.label)}</span><span class="chev">›</span></a>`).join('')}</div></div>` : '')
+  res.innerHTML = `<div class="card"><div class="hdr"><div class="grow"><h2>${ic('home')} ${home ? 'Volver a casa' : 'Tu casa'}</h2><div class="small muted">${home ? esc(home.label) : 'Guárdala y, con un toque, tendrás la vuelta desde donde estés.'}</div></div>${home ? '<button class="btn" id="gohome" type="button">A casa ›</button>' : ''}</div>${home ? '' : `<div class="row" style="gap:6px;margin-top:10px;flex-wrap:wrap"><button type="button" class="btn sm" id="hloc">${ic('pin')} Estoy en casa: usar mi ubicación</button><button type="button" class="btn sm" id="hmap">${ic('map')} Elegir en el mapa</button></div><div class="tiny muted" style="margin-top:6px">También puedes buscar tu calle como destino y tocar ${ic('home')} en el resultado.</div>`}</div><div id="lastc"></div>` + (rdest.length ? `<div class="card"><h2>Destinos recientes</h2><div class="chips">${rdest.map(r => `<button class="chipbtn" data-code="${esc(r.code)}" data-label="${esc(r.label)}">${esc(r.label)}</button>`).join('')}</div></div>` : '') + (recent.length ? `<div class="card"><h2>Recientes</h2><div class="list">${recent.map(r => `<a class="li" href="#/ruta?${esc(qs(r.q))}"><span class="ac-ico">${ic('clock')}</span><span class="grow title">${esc(r.label)}</span><span class="chev">›</span></a>`).join('')}</div></div>` : '')
     + `<div class="card"><h2>¿Cómo funciona?</h2><div class="small muted">Escribe el sitio al que vas: un hospital, una universidad, una calle, una parada o un pueblo. Por defecto sales desde tu ubicación, pero puedes cambiarlo. Te propongo rutas combinando buses del Consorcio, TUSSAM, Metro y Cercanías, con transbordos, tramos a pie y mapa.</div>
       <div class="chips" style="margin-top:10px">${[['Gelves → Alcalá de Guadaíra', 'GELVES', 'ALCALÁ DE GUADAÍRA'], ['Dos Hermanas → Sevilla', 'DOS HERMANAS', 'SEVILLA']].map(([t, a, b]) => { const ia = Object.entries(NET.nucleos).find(([, v]) => norm(v[0]) === norm(a))?.[0], ib = Object.entries(NET.nucleos).find(([, v]) => norm(v[0]) === norm(b))?.[0]; return ia && ib ? `<a class="chipbtn" href="#/ruta?o=n:${ia}&d=n:${ib}">${t}</a>` : ''; }).join('')}</div></div>`
     + dataFooter();
   $$('[data-code]', res).forEach(b => b.onclick = () => { D = { code: b.dataset.code, label: b.dataset.label }; $('#d').value = D.label; $('#f').requestSubmit(); });
+  const redo = () => route();
+  if (!home) { $('#hloc', res).onclick = () => homeFromLocation(redo); $('#hmap', res).onclick = () => pickHomeOnMap(redo); }
   if (home) $('#gohome', res).onclick = () => { D = { ...home }; $('#d').value = home.label; O = { code: 'loc', label: 'Mi ubicación' }; $('#o').value = 'Mi ubicación'; $('#f').requestSubmit(); };
   lastCard($('#lastc', res), rid, home).catch(e => console.warn('últimos', e));
 }
@@ -1706,7 +1739,7 @@ function viewMas() {
   const stopItem = k => { const i = NET?.byKey.get(k); return i == null ? '' : `<a class="li" href="#/parada/${esc(k)}"><span style="display:flex;gap:3px">${stopModes(i).slice(0, 2).map(modeChip).join('')}</span><span class="grow"><span class="title">${esc(stopName(i))}</span><span class="sub">${esc(nucName(NET.stops[i][4]))}</span></span><span class="chev">›</span></a>`; };
   const favRutas = f.rutas.map(t => `<a class="li" href="#/ruta?${esc(qs(t.q))}"><span class="ac-ico">${ic('nav')}</span><span class="grow title">${esc(t.label)}</span><span class="chev">›</span></a>`).join('') + f.trips.map(t => `<a class="li" href="#/directos?${esc(qs({ o: t.q.o, d: t.q.d }))}"><span class="ac-ico">${ic('bus')}</span><span class="grow title">${esc(t.label)}</span><span class="chev">›</span></a>`).join('');
   const favLin = f.lineas.map(lineItem).join(''), favPar = f.paradas.map(stopItem).join(''), home = store.get('home', null);
-  main.innerHTML = `<div class="card"><div class="hdr"><div class="grow"><h2>${ic('home')} Mi casa</h2><div class="small muted">${home ? esc(home.label) : 'Busca tu casa como destino y toca ' + ic('home') + ' en el resultado para guardarla.'}</div></div>${home ? '<button class="btn sm" id="homex" type="button">Quitar</button>' : ''}</div></div>` + (favRutas || favLin || favPar ? (favRutas ? sec('★ Rutas favoritas', favRutas) : '') + (favLin ? sec('★ Líneas favoritas', favLin) : '') + (favPar ? sec('★ Paradas favoritas', favPar) : '')
+  main.innerHTML = `<div class="card"><div class="hdr"><div class="grow"><h2>${ic('home')} Mi casa</h2><div class="small muted">${home ? esc(home.label) : 'Aún no la has guardado.'}</div></div>${home ? '<button class="btn sm" id="homex" type="button">Quitar</button>' : ''}</div><div class="row" style="gap:6px;margin-top:10px;flex-wrap:wrap"><button type="button" class="btn sm" id="hloc2">${ic('pin')} ${home ? 'Cambiar a' : 'Usar'} mi ubicación</button><button type="button" class="btn sm" id="hmap2">${ic('map')} ${home ? 'Cambiar en' : 'Elegir en'} el mapa</button></div></div>` + (favRutas || favLin || favPar ? (favRutas ? sec('★ Rutas favoritas', favRutas) : '') + (favLin ? sec('★ Líneas favoritas', favLin) : '') + (favPar ? sec('★ Paradas favoritas', favPar) : '')
     : `<div class="card"><h2>★ Favoritos</h2><div class="empty small">Aún no tienes ninguno. Toca ☆ en una ruta, línea o parada para tenerla aquí a mano.</div></div>`) +
     taxiCard('Taxi') +
     `<div class="card"><h2>Enlaces oficiales</h2><div class="list">
@@ -1718,6 +1751,7 @@ function viewMas() {
     <p class="small muted">Datos abiertos de la Red de Consorcios de Transporte de Andalucía, TUSSAM, Metro de Sevilla y Renfe Cercanías, que se actualizan solos cada día. Horarios programados, no en tiempo real: ante cualquier duda, confirma en las webs oficiales. Los favoritos se guardan solo en este dispositivo.</p></div>`;
   main.querySelector('.card').insertAdjacentHTML('afterend', `<div class="card"><h2>${ic('walk')} Preferencias</h2><label class="row" style="gap:10px;align-items:center;cursor:pointer"><input type="checkbox" id="pwt" ${store.get('walkTips', true) ? 'checked' : ''}> <span>Sugerir rutas caminando más («Si te apetece caminar»)</span></label></div>`);
   $('#pwt').onchange = e => { store.set('walkTips', e.target.checked); toast(e.target.checked ? 'Sugerencias para caminar activadas' : 'Sugerencias para caminar desactivadas'); };
+  $('#hloc2').onclick = () => homeFromLocation(() => viewMas()); $('#hmap2').onclick = () => pickHomeOnMap(() => viewMas());
   const hx = $('#homex'); if (hx) hx.onclick = () => { store.set('home', null); toast('Casa quitada'); viewMas(); };
   const ib = $('#inst'); if (ib) ib.onclick = async () => { installEvt.prompt(); await installEvt.userChoice; installEvt = null; viewMas(); };
 }
