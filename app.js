@@ -850,6 +850,26 @@ async function runPlan(O, D, V, stay, fecha, from, mode, ahora, out, rid, acc = 
       const el = $('#altacts', box); if (el) el.innerHTML = rows.join('') || '<div class="small muted" style="padding:8px 0">Tampoco hay nada mejor caminando más.</div>';
     }, 30);
   }
+  const lateShown = mode !== 'llegar' && !A.urban && !B.urban && !Vv && (!firstF || firstF.dep - from > 40 || lateHour) && !(acc.m === 'walk' && acc.r >= 90);
+  if (!lateShown && mode === 'salir' && opts.length && !A.urban && !B.urban && !Vv && acc.m === 'walk' && acc.r < 45 && store.get('walkTips', true)) {
+    const cur = parseHash().q, ref = Math.max(from, isTodayF ? nowMin() : 0), bestArr = Math.min(...opts.map(j => j.arr));
+    const box = document.createElement('div'); box.className = 'card walktips';
+    box.innerHTML = `<div class="hdr"><h2 class="grow">${ic('walk')} Si te apetece caminar</h2><button type="button" class="btn sm" id="wtoff" title="No volver a mostrar">Ocultar</button></div><div class="small muted">Transporte hasta lo más cerca posible y el resto andando, aunque tardes un poco más. Útil si el bus que te deja en la puerta tarda o no pasa.</div><div class="list" id="wtl"><div class="small muted" style="padding:6px 0">Buscando…</div></div>`;
+    $('#extra', out).append(box);
+    $('#wtoff', box).onclick = () => { store.set('walkTips', false); box.remove(); toast('Puedes volver a activarlo en Más'); };
+    setTimeout(async () => {
+      try {
+        const A2 = await resolveEndpoint(O.code, O.label, { m: 'walk', r: Math.max(acc.r, 20) }), B2 = await resolveEndpoint(D.code, D.label, { m: 'walk', r: 45 });
+        if (rid !== renderId) return; splitAccess(A2, B2);
+        const seen = new Set(opts.map(j => j.legs.filter(l => l.type === 'ride').map(l => NET.routes[l.r].n).join('+')));
+        const rows = searchTrips(day.D, A2, B2, null, 0, ref, 'salir', 8).filter(x => { const lw = x.legs.at(-1); const k = x.legs.filter(l => l.type === 'ride').map(l => NET.routes[l.r].n).join('+');
+          if (seen.has(k) || !(lw?.type === 'walk' && lw.w >= 12) || x.arr > bestArr + 40 || x.dep < ref) return false; seen.add(k); return true; }).slice(0, 3)
+          .map(x => { const ls = x.legs, rides = ls.filter(l => l.type === 'ride'), lw = ls.at(-1), last = rides.at(-1);
+            return `<a class="li" href="#/ruta?${qs({ ...cur, ar: 45 })}"><span class="ac-ico">${ic('walk')}</span><span class="grow"><span class="title">${fmt(x.dep)} → ${fmt(x.arr)} · ${esc(rides.map(l => NET.routes[l.r].n).join(' + '))}</span><span class="sub">bájate en ${esc(stopName(last.stops.at(-1)))} y ${fmtDur(lw.w)} andando (${fmtDist(lw.m)})</span></span><span class="chev">›</span></a>`; });
+        const el = $('#wtl', box); if (!el) return; if (rows.length) el.innerHTML = rows.join(''); else box.remove();
+      } catch { box.remove(); }
+    }, 60);
+  }
   if (!V && O.code.startsWith('n:') && D.code.startsWith('n:') && !A.town && !B.town) $('#extra', out).insertAdjacentHTML('afterbegin', `<div class="card small"><a href="#/directos?${qs({ o: O.code.slice(2), d: D.code.slice(2) })}">Ver todos los buses directos del Consorcio entre ${esc(A.label)} y ${esc(B.label)} (horario oficial) ›</a></div>`);
 }
 // Si las paradas alcanzables desde el origen y hasta el destino se solapan (radios grandes), cada parada va al lado más cercano
@@ -880,8 +900,11 @@ function optCard(j, i, isTodayF) {
     else if (l.w >= 3 && (l.first || l.final)) chips.push(`<span class="walkchip">${ICON.walk}${l.w}′</span>`);
   });
   const firstRide = j.legs.find(l => l.type === 'ride'), fare = fareText(j);
+  // hora punta en días laborables: los autobuses suelen ir con retraso (no hay datos en tiempo real)
+  const wd = (() => { const f = parseHash().q.f; const d = f ? new Date(f + 'T12:00') : new Date(); return d.getDay(); })();
+  const rush = wd >= 1 && wd <= 5 && (j.parts ? j.parts.flatMap(p => p.j.legs) : j.legs).some(l => l.type === 'ride' && ['bus', 'urb'].includes(NET.routes[l.r].m) && [[450, 570], [810, 930], [1080, 1230]].some(([a, b]) => l.dep >= a && l.dep <= b));
   return `<div class="opt${maybe ? ' maybe' : ''}" data-i="${i}"><button type="button" class="sum"><div class="times"><b>${fmt(j.dep)}</b><span class="muted">→</span><b>${fmt(j.arr)}</b>${j.arr >= 1440 ? '<span class="tag warn">+1 día</span>' : ''}<span class="dur">${fmtDur(j.arr - j.dep)}</span></div>
-    <div class="legs">${chips.join('<span class="sep">›</span>')}</div>${fare ? `<div class="fare small">${fare}</div>` : ''}
+    <div class="legs">${chips.join('<span class="sep">›</span>')}</div>${fare ? `<div class="fare small">${fare}</div>` : ''}${rush ? `<div class="rush small">${ic('clock')} Hora punta: el autobús puede ir con retraso</div>` : ''}
     <div class="small muted">${w ? `<span class="when${maybe ? ' late' : ''}">${w}</span> · ` : ''}${j.rides === 1 ? 'Directo' : `${j.rides - 1} transbordo${j.rides > 2 ? 's' : ''}`} · ${(() => { const b = j.legs.filter(l => l.bike).reduce((a, l) => a + l.w, 0), u = j.legs.filter(l => l.urban).reduce((a, l) => a + l.w, 0), w = j.walk - b - u; return [b ? b + ' min en bici' : '', w > 0 || !b ? w + ' min a pie' : ''].filter(Boolean).join(' · '); })()} · sube en ${esc(stopName(firstRide.stops[0]))} a las ${fmt(firstRide.dep)}</div></button><div class="detail" hidden></div></div>`;
 }
 function toggleOpt(el, j, A, B, rid) {
