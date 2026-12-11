@@ -861,6 +861,8 @@ async function runPlan(O, D, V, stay, fecha, from, mode, ahora, out, rid, acc = 
       try {
         const A2 = await resolveEndpoint(O.code, O.label, { m: 'walk', r: Math.max(acc.r, 20) }), B2 = await resolveEndpoint(D.code, D.label, { m: 'walk', r: 45 });
         if (rid !== renderId) return; splitAccess(A2, B2);
+        // solo paradas a un paseo (12–45 min) del destino: así salen las opciones de «bajarse antes y caminar»
+        B2.access = new Map([...B2.access].filter(([, a]) => a.w >= 12));
         const seen = new Set(opts.map(j => j.legs.filter(l => l.type === 'ride').map(l => NET.routes[l.r].n).join('+')));
         const rows = searchTrips(day.D, A2, B2, null, 0, ref, 'salir', 8).filter(x => { const lw = x.legs.at(-1); const k = x.legs.filter(l => l.type === 'ride').map(l => NET.routes[l.r].n).join('+');
           if (seen.has(k) || !(lw?.type === 'walk' && lw.w >= 12) || x.arr > bestArr + 55 || x.dep < ref || x.dep > ref + 40) return false; seen.add(k); return true; }).slice(0, 3)
