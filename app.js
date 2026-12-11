@@ -361,7 +361,7 @@ async function searchAddress(q) {
     return out.slice(0, 6);
   } catch { return []; }
 }
-function autocomplete(input, onPick, { withAddress = true, mapAll = false } = {}) {
+function autocomplete(input, onPick, { withAddress = true, mapAll = false, pickMap = false } = {}) {
   const box = document.createElement('div'); box.className = 'ac-list'; box.hidden = true; input.parentElement.appendChild(box);
   let items = [], addr = [], idx = -1, timer = null;
   const all = () => items.concat(addr);
@@ -371,8 +371,10 @@ function autocomplete(input, onPick, { withAddress = true, mapAll = false } = {}
     const sec = (t, arr) => { if (arr.length) { h += `<div class="ac-sec">${t}</div>`; arr.forEach(it => h += row(it, i++)); } };
     sec('Localidades', items.filter(x => x.type === 'n')); sec('Paradas y estaciones', items.filter(x => x.type === 's')); sec('Direcciones y lugares', addr);
     if (mapAll && addr.cat) h += `<a class="ac-item ac-map" href="#/mapa?${qs({ s: input.value })}">${ic('map')} <b>Ver todos en el mapa</b> <span class="muted small">(${esc(addr.cat.toLowerCase())})</span></a>`;
-    box.innerHTML = h; box.hidden = !L.length;
+    if (pickMap) h += `<button type="button" class="ac-item ac-pick">${ic('map')} <b>Marcar en el mapa</b> <span class="muted small">(cualquier dirección o punto)</span></button>`;
+    box.innerHTML = h; box.hidden = !L.length && !(pickMap && document.activeElement === input);
   };
+  if (pickMap) input.addEventListener('focus', () => render());
   const pick = it => { input.value = it.label; items = []; addr = []; box.hidden = true; onPick(it); };
   input.addEventListener('input', () => {
     items = NET ? searchLocal(input.value) : []; addr = []; idx = -1; render(); onPick(null);
@@ -385,7 +387,9 @@ function autocomplete(input, onPick, { withAddress = true, mapAll = false } = {}
     else if (e.key === 'Enter') { e.preventDefault(); if (L.length) pick(L[Math.max(0, idx)]); }
     else if (e.key === 'Escape') box.hidden = true;
   });
-  box.addEventListener('mousedown', e => { e.preventDefault(); const m = e.target.closest('.ac-map'); if (m) { location.hash = m.getAttribute('href'); return; } const b = e.target.closest('.ac-item'); if (b) pick(all()[+b.dataset.i]); });
+  box.addEventListener('mousedown', async e => { e.preventDefault();
+    if (e.target.closest('.ac-pick')) { box.hidden = true; input.blur(); const p = await pickOnMap({ title: 'Mueve el mapa hasta el sitio' }); if (!p) return; const name = await placeName(p.la, p.lo); pick({ type: 'p', code: `p:${p.la.toFixed(5)},${p.lo.toFixed(5)}`, label: name === 'Mi casa' ? 'Punto del mapa' : name }); return; }
+    const m = e.target.closest('.ac-map'); if (m) { location.hash = m.getAttribute('href'); return; } const b = e.target.closest('.ac-item'); if (b) pick(all()[+b.dataset.i]); });
   input.addEventListener('blur', () => setTimeout(() => box.hidden = true, 200));
 }
 /* ---------- Guardar la casa: ubicación actual o punto elegido en el mapa ---------- */
@@ -398,18 +402,27 @@ async function saveHomeAt(la, lo, label) { const name = label || await placeName
 async function homeFromLocation(after) {
   try { toast('Buscando tu ubicación…'); const c = await locate(); await saveHomeAt(c.latitude, c.longitude); after?.(); } catch (e) { toast(e.message || 'No se pudo obtener tu ubicación'); }
 }
-async function pickHomeOnMap(after) {
+// Elegir un punto en el mapa (casa, origen, destino…). Devuelve {la, lo} o null si se cancela.
+async function pickOnMap({ title = 'Mueve el mapa hasta el sitio', sub = 'El punto queda en el centro de la pantalla. Acércate todo lo que puedas.', ok = 'Elegir aquí', icon = 'pin', start = null } = {}) {
   const L = await getLeaflet();
-  const wrap = document.createElement('div'); wrap.className = 'homepick';
-  wrap.innerHTML = `<div class="map mapfs" id="hpmap"></div><div class="hpcross" aria-hidden="true">${ICON.home}</div><div class="followpanel"><div class="ftitle">Mueve el mapa hasta tu casa</div><div class="small muted" style="margin-top:2px">La casa queda en el centro de la pantalla. Acércate todo lo que puedas.</div><div class="row" style="gap:6px;margin-top:10px"><button type="button" class="btn sm" id="hpx">Cancelar</button><button type="button" class="btn sm" id="hploc">${ic('pin')} Ir a mi ubicación</button><button type="button" class="btn sm pri grow" id="hpok">Guardar aquí</button></div></div>`;
-  document.body.appendChild(wrap); document.body.classList.add('noscroll');
-  const h = store.get('home', null), start = h?.code?.startsWith('p:') ? h.code.slice(2).split(',').map(Number) : SEVILLA;
-  const map = L.map($('#hpmap', wrap), { zoomControl: false }).setView(start, h ? 17 : 13); tiles(L, map); L.control.zoom({ position: 'topright' }).addTo(map);
-  const close = () => { wrap.remove(); document.body.classList.remove('noscroll'); window.removeEventListener('hashchange', close); };
-  window.addEventListener('hashchange', close);
-  $('#hpx', wrap).onclick = close;
-  $('#hploc', wrap).onclick = async () => { try { const c = await locate(); map.setView([c.latitude, c.longitude], 18); } catch (e) { toast(e.message || 'No se pudo obtener tu ubicación'); } };
-  $('#hpok', wrap).onclick = async () => { if (map.getZoom() < 15) { toast('Acércate más para marcar tu casa con precisión'); map.setZoom(16); return; } const c = map.getCenter(); $('#hpok', wrap).disabled = true; await saveHomeAt(c.lat, c.lng); close(); after?.(); };
+  return new Promise(resolve => {
+    const wrap = document.createElement('div'); wrap.className = 'homepick';
+    wrap.innerHTML = `<div class="map mapfs hpmap"></div><div class="hpcross" aria-hidden="true">${ICON[icon]}</div><div class="followpanel"><div class="ftitle">${esc(title)}</div><div class="small muted" style="margin-top:2px">${esc(sub)}</div><div class="row" style="gap:6px;margin-top:10px"><button type="button" class="btn sm" data-a="x">Cancelar</button><button type="button" class="btn sm" data-a="loc">${ic('pin')} Ir a mi ubicación</button><button type="button" class="btn sm pri grow" data-a="ok">${esc(ok)}</button></div></div>`;
+    document.body.appendChild(wrap); document.body.classList.add('noscroll');
+    const map = L.map($('.hpmap', wrap), { zoomControl: false }).setView(start || SEVILLA, start ? 17 : 13); tiles(L, map); L.control.zoom({ position: 'topright' }).addTo(map);
+    if (!start) geoGranted().then(g => g && locate().then(c => map.setView([c.latitude, c.longitude], 16)).catch(() => { }));
+    const close = v => { wrap.remove(); document.body.classList.remove('noscroll'); window.removeEventListener('hashchange', onHash); resolve(v); };
+    const onHash = () => close(null); window.addEventListener('hashchange', onHash);
+    wrap.addEventListener('click', async e => { const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
+      if (a === 'x') close(null);
+      else if (a === 'loc') { try { const c = await locate(); map.setView([c.latitude, c.longitude], 18); } catch (er) { toast(er.message || 'No se pudo obtener tu ubicación'); } }
+      else if (a === 'ok') { if (map.getZoom() < 15) { toast('Acércate más para marcar el sitio con precisión'); map.setZoom(16); return; } const c = map.getCenter(); close({ la: c.lat, lo: c.lng }); } });
+  });
+}
+async function pickHomeOnMap(after) {
+  const h = store.get('home', null), start = h?.code?.startsWith('p:') ? h.code.slice(2).split(',').map(Number) : null;
+  const p = await pickOnMap({ title: 'Mueve el mapa hasta tu casa', sub: 'La casa queda en el centro de la pantalla. Acércate todo lo que puedas.', ok: 'Guardar aquí', icon: 'home', start });
+  if (p) { await saveHomeAt(p.la, p.lo); after?.(); }
 }
 function locate() {
   return new Promise((res, rej) => {
@@ -642,8 +655,8 @@ async function viewRuta(q, rid) {
     <button class="btn pri block" style="margin-top:10px">Cómo llegar</button>
   </form>
   <div id="res"></div>`;
-  autocomplete($('#o'), it => O = it); $$('.accmode [data-am]').forEach(b => b.onclick = () => { $('#acm').value = b.dataset.am; $$('.accmode [data-am]').forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-checked', String(on)); }); });
-  autocomplete($('#d'), it => D = it, { mapAll: true }); autocomplete($('#v'), it => V = it);
+  autocomplete($('#o'), it => O = it, { pickMap: true }); $$('.accmode [data-am]').forEach(b => b.onclick = () => { $('#acm').value = b.dataset.am; $$('.accmode [data-am]').forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-checked', String(on)); }); });
+  autocomplete($('#d'), it => D = it, { mapAll: true, pickMap: true }); autocomplete($('#v'), it => V = it, { pickMap: true });
   let curMode = mode;
   const syncMode = () => { $('#h').hidden = curMode === 'sin'; $('#fe').style.flex = curMode === 'sin' ? '1' : ''; };
   $$('[data-mo]').forEach(b => b.onclick = () => { curMode = b.dataset.mo; $$('[data-mo]').forEach(x => x.classList.toggle('on', x === b)); syncMode(); });
