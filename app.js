@@ -863,7 +863,7 @@ async function runPlan(O, D, V, stay, fecha, from, mode, ahora, out, rid, acc = 
         if (rid !== renderId) return; splitAccess(A2, B2);
         const seen = new Set(opts.map(j => j.legs.filter(l => l.type === 'ride').map(l => NET.routes[l.r].n).join('+')));
         const rows = searchTrips(day.D, A2, B2, null, 0, ref, 'salir', 8).filter(x => { const lw = x.legs.at(-1); const k = x.legs.filter(l => l.type === 'ride').map(l => NET.routes[l.r].n).join('+');
-          if (seen.has(k) || !(lw?.type === 'walk' && lw.w >= 12) || x.arr > bestArr + 40 || x.dep < ref) return false; seen.add(k); return true; }).slice(0, 3)
+          if (seen.has(k) || !(lw?.type === 'walk' && lw.w >= 12) || x.arr > bestArr + 55 || x.dep < ref || x.dep > ref + 40) return false; seen.add(k); return true; }).slice(0, 3)
           .map(x => { const ls = x.legs, rides = ls.filter(l => l.type === 'ride'), lw = ls.at(-1), last = rides.at(-1);
             return `<a class="li" href="#/ruta?${qs({ ...cur, ar: 45 })}"><span class="ac-ico">${ic('walk')}</span><span class="grow"><span class="title">${fmt(x.dep)} → ${fmt(x.arr)} · ${esc(rides.map(l => NET.routes[l.r].n).join(' + '))}</span><span class="sub">bájate en ${esc(stopName(last.stops.at(-1)))} y ${fmtDur(lw.w)} andando (${fmtDist(lw.m)})</span></span><span class="chev">›</span></a>`; });
         const el = $('#wtl', box); if (!el) return; if (rows.length) el.innerHTML = rows.join(''); else box.remove();
@@ -1714,6 +1714,8 @@ function viewMas() {
     <div class="card"><h2>Instalar en el móvil</h2><div class="small muted">Se abre como una app y funciona sin conexión con lo último que consultaste.</div><div class="actions">${installEvt ? '<button class="btn pri" id="inst">Instalar app</button>' : '<span class="small">En el navegador: menú ⋮ o Compartir → «Añadir a pantalla de inicio».</span>'}</div></div>
     <div class="card about"><img src="icon.svg" alt="" style="width:64px;height:64px;border-radius:16px"><h2>Ruta Verde</h2><p class="small"><b>App no oficial</b>, creada por un amante de la naturaleza y del transporte público, para que moverse por Sevilla y su área en bus, metro y tren sea más fácil.</p>
     <p class="small muted">Datos abiertos de la Red de Consorcios de Transporte de Andalucía, TUSSAM, Metro de Sevilla y Renfe Cercanías, que se actualizan solos cada día. Horarios programados, no en tiempo real: ante cualquier duda, confirma en las webs oficiales. Los favoritos se guardan solo en este dispositivo.</p></div>`;
+  main.querySelector('.card').insertAdjacentHTML('afterend', `<div class="card"><h2>${ic('walk')} Preferencias</h2><label class="row" style="gap:10px;align-items:center;cursor:pointer"><input type="checkbox" id="pwt" ${store.get('walkTips', true) ? 'checked' : ''}> <span>Sugerir rutas caminando más («Si te apetece caminar»)</span></label></div>`);
+  $('#pwt').onchange = e => { store.set('walkTips', e.target.checked); toast(e.target.checked ? 'Sugerencias para caminar activadas' : 'Sugerencias para caminar desactivadas'); };
   const hx = $('#homex'); if (hx) hx.onclick = () => { store.set('home', null); toast('Casa quitada'); viewMas(); };
   const ib = $('#inst'); if (ib) ib.onclick = async () => { installEvt.prompt(); await installEvt.userChoice; installEvt = null; viewMas(); };
 }
