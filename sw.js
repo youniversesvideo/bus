@@ -1,6 +1,6 @@
 // Service worker: la app funciona sin conexión con lo último consultado.
-const VERSION = 'v65';
-const SHELL = ['./', './index.html', './i18n.js?v=65', './js/base.js?v=65', './js/buscar.js?v=65', './js/navegacion.js?v=65', './js/ruta.js?v=65', './js/lineas.js?v=65', './js/mapa.js?v=65', './js/vistas.js?v=65', './js/arranque.js?v=65', './lugares.js?v=65', './router.js?v=65', './manifest.webmanifest', './icon.svg', './icon-192.png', './apple-touch-icon.png'];
+const VERSION = 'v66';
+const SHELL = ['./', './index.html', './i18n.js?v=66', './js/base.js?v=66', './js/buscar.js?v=66', './js/navegacion.js?v=66', './js/ruta.js?v=66', './js/lineas.js?v=66', './js/mapa.js?v=66', './js/vistas.js?v=66', './js/arranque.js?v=66', './lugares.js?v=66', './router.js?v=66', './manifest.webmanifest', './icon.svg', './icon-192.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open('shell-' + VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

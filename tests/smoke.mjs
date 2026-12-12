@@ -56,6 +56,8 @@ await prueba('Ruta Alcalá → Gelves', async page => {
   if (!(await page.$('.opt.open'))) await page.click('#opts .opt[data-i] .sum');
   await visible(page, '.opt.open .tl');
   if (!(await page.$('.opt.open .followbtn'))) throw new Error('falta «Seguir la ruta»');
+  if ((await page.$$('#opts .tag.rec')).length !== 1) throw new Error('debería haber una opción «Recomendada»');
+  if (!(await page.$('.opt.open .tag.rec'))) throw new Error('la recomendada debería abrirse sola');
 });
 
 await prueba('Ruta Sevilla → Gelves de noche', async page => {
@@ -80,6 +82,10 @@ await prueba('Paradas', async page => {
 await prueba('Más', async page => {
   await page.goto(BASE + '#/mas'); await visible(page, '#pwt');
   if (!(await page.$('#hmap2'))) throw new Error('falta «Elegir en el mapa» para la casa');
+  await page.evaluate(() => { localStorage.setItem('ctas.sitios', JSON.stringify([{ n: 'Iglesia de prueba', la: 37.336, lo: -6.026 }])); });
+  await page.reload(); await visible(page, '#sitios .li');
+  const r = await page.evaluate(async () => (await searchPois('iglesia de prueba'))[0]?.label);
+  if (r !== 'Iglesia de prueba') throw new Error('tus sitios no salen en el buscador: ' + r);
 });
 
 await prueba('Inglés', async page => {

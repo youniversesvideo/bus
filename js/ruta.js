@@ -228,13 +228,15 @@ async function runPlan(O, D, V, stay, fecha, from, mode, ahora, out, rid, acc = 
     if (mins <= acc.r || overlap || (am === 'bike' && mins <= 60) || (am === 'walk' && direct != null && direct < 2200)) dirOpt = { am, mins: am === 'walk' && direct != null ? Router.walkMin(direct) : mins, m: Math.round(dd * ACC[am].det) };
   }
   if (dirOpt && mode !== 'sin') { const lim = dirOpt.mins; const keep = opts.filter(j => j.arr - j.dep < lim); if (keep.length || dirOpt.am === 'bike') opts = keep; }
+  let REC = -1;
   const renderAll = () => {
+    REC = mode === 'sin' ? -1 : recIndex(opts, isTodayF);
     list.innerHTML = (dirOpt ? `<div class="opt"><div class="sum" style="padding:12px 14px"><div class="times"><span class="walkchip${dirOpt.am === 'bike' ? ' bike' : ''}" style="font-size:15px">${dirOpt.am === 'bike' ? ICON.bike + ' Directo en bici' : ICON.walk + ' Directo andando'}</span><span class="dur">${fmtDur(dirOpt.mins)}</span></div><div class="small muted">~${fmtDist(dirOpt.m)} · sin esperas ni transbordos · <a href="https://www.google.com/maps/dir/?api=1&origin=${gm(A)}&destination=${gm(B)}&travelmode=${dirOpt.am === 'bike' ? 'bicycling' : 'walking'}" target="_blank" rel="noopener">abrir en Google Maps ↗</a></div></div></div>` : '')
-      + (opts.length || dirOpt ? opts.map((j, i) => (mode === 'sin' && (i === 0 || opts[i - 1].grp !== j.grp) ? `<h3 class="grp">${j.grp === 'past' ? 'Últimos que han salido hoy' : j.grp === 'tom' ? (opts.some(o => o.grp === 'fut') ? 'Y los primeros de ' : 'Hoy ya no hay más. Primeros de ') + esc(dateLabel(nextIso).toLowerCase()) : isTodayF ? 'Próximos hoy' : 'Primeros de ' + esc(dateLabel(fecha).toLowerCase())}</h3>` : '') + optCard(j, i, isTodayF && j.grp !== 'tom')).join('') : `<div class="note"><b>Fuera de horario.</b> No encuentro ninguna combinación ${mode === 'llegar' ? 'que llegue antes de las ' + fmt(from) : 'desde las ' + fmt(from)} ${dateLabel(fecha).toLowerCase()}.<div id="tmw" style="margin-top:6px"></div></div>`);
+      + (opts.length || dirOpt ? opts.map((j, i) => (mode === 'sin' && (i === 0 || opts[i - 1].grp !== j.grp) ? `<h3 class="grp">${j.grp === 'past' ? 'Últimos que han salido hoy' : j.grp === 'tom' ? (opts.some(o => o.grp === 'fut') ? 'Y los primeros de ' : 'Hoy ya no hay más. Primeros de ') + esc(dateLabel(nextIso).toLowerCase()) : isTodayF ? 'Próximos hoy' : 'Primeros de ' + esc(dateLabel(fecha).toLowerCase())}</h3>` : '') + optCard(j, i, isTodayF && j.grp !== 'tom', i === REC)).join('') : `<div class="note"><b>Fuera de horario.</b> No encuentro ninguna combinación ${mode === 'llegar' ? 'que llegue antes de las ' + fmt(from) : 'desde las ' + fmt(from)} ${dateLabel(fecha).toLowerCase()}.<div id="tmw" style="margin-top:6px"></div></div>`);
     $$('.opt[data-i]', list).forEach(el => { $('.sum', el).onclick = () => toggleOpt(el, opts[+el.dataset.i], A, B, rid); });
   };
   renderAll();
-  if (opts.length) { const firstFut = opts.findIndex(j => j.grp === 'tom' || !(isTodayF && j.dep < nowMin())); const k = firstFut < 0 ? 0 : firstFut; toggleOpt($$('.opt[data-i]', list)[k], opts[k], A, B, rid); }
+  if (opts.length) { const firstFut = opts.findIndex(j => j.grp === 'tom' || !(isTodayF && j.dep < nowMin())); const k = REC >= 0 ? REC : firstFut < 0 ? 0 : firstFut; toggleOpt($$('.opt[data-i]', list)[k], opts[k], A, B, rid); }
   let walkCard = false;
   const late = mode === 'salir' && (!opts.length || opts.filter(j => j.dep >= from)[0]?.dep - from >= 60);
   if (late || !opts.length) {
@@ -333,7 +335,16 @@ function markBike(opts, A, B) {
     if (!B.urban && B.accMode === 'bike' && l && l.type === 'walk' && l.final && l.m > 400) l.bike = true; });
 }
 function legLabel(l) { const r = NET.routes[l.r]; return rBadge(r); }
-function optCard(j, i, isTodayF) {
+// Cuál conviene más: llegar pronto, pero cada transbordo «cuesta» 5 min y cada minuto andando medio minuto
+function recIndex(opts, isTodayF) {
+  const now = isTodayF ? nowMin() : -1, fut = opts.map((j, i) => [j, i]).filter(([j]) => j.grp !== 'past' && j.dep >= now);
+  if (fut.length < 2) return -1;
+  const first = fut[0][0].dep, cand = fut.filter(([j]) => j.dep <= first + 45);
+  const sc = j => j.arr + 5 * (j.rides - 1) + 0.5 * j.walk;
+  const best = cand.reduce((a, b) => sc(b[0]) < sc(a[0]) ? b : a);
+  return best[1];
+}
+function optCard(j, i, isTodayF, rec) {
   const now = nowMin(), wait = isTodayF ? j.dep - now : null;
   const maybe = wait != null && wait < 0;
   const w = maybe ? (-wait <= 20 ? `salió hace ${-wait} min (puede que aún no haya pasado)` : `salió hace ${fmtDur(-wait)}`) : wait != null && wait < 90 ? (wait === 0 ? 'sal ahora' : `sal en ${wait} min`) : '';
@@ -348,7 +359,7 @@ function optCard(j, i, isTodayF) {
   // hora punta en días laborables: los autobuses suelen ir con retraso (no hay datos en tiempo real)
   const wd = (() => { const f = parseHash().q.f; const d = f ? new Date(f + 'T12:00') : new Date(); return d.getDay(); })();
   const rush = wd >= 1 && wd <= 5 && (j.parts ? j.parts.flatMap(p => p.j.legs) : j.legs).some(l => l.type === 'ride' && ['bus', 'urb'].includes(NET.routes[l.r].m) && [[450, 570], [810, 930], [1080, 1230]].some(([a, b]) => l.dep >= a && l.dep <= b));
-  return `<div class="opt${maybe ? ' maybe' : ''}" data-i="${i}"><button type="button" class="sum"><div class="times"><b>${fmt(j.dep)}</b><span class="muted">→</span><b>${fmt(j.arr)}</b>${j.arr >= 1440 ? '<span class="tag warn">+1 día</span>' : ''}<span class="dur">${fmtDur(j.arr - j.dep)}</span></div>
+  return `<div class="opt${maybe ? ' maybe' : ''}" data-i="${i}"><button type="button" class="sum"><div class="times"><b>${fmt(j.dep)}</b><span class="muted">→</span><b>${fmt(j.arr)}</b>${j.arr >= 1440 ? '<span class="tag warn">+1 día</span>' : ''}<span class="dur">${fmtDur(j.arr - j.dep)}</span>${rec ? '<span class="tag rec">Recomendada</span>' : ''}</div>
     <div class="legs">${chips.join('<span class="sep">›</span>')}</div>${fare ? `<div class="fare small">${fare}</div>` : ''}${rush ? `<div class="rush small">${ic('clock')} Hora punta: el autobús puede ir con retraso</div>` : ''}
     <div class="small muted">${w ? `<span class="when${maybe ? ' late' : ''}">${w}</span> · ` : ''}${j.rides === 1 ? 'Directo' : `${j.rides - 1} transbordo${j.rides > 2 ? 's' : ''}`} · ${(() => { const b = j.legs.filter(l => l.bike).reduce((a, l) => a + l.w, 0), u = j.legs.filter(l => l.urban).reduce((a, l) => a + l.w, 0), w = j.walk - b - u; return [b ? b + ' min en bici' : '', w > 0 || !b ? w + ' min a pie' : ''].filter(Boolean).join(' · '); })()} · sube en ${esc(stopName(firstRide.stops[0]))} a las ${fmt(firstRide.dep)}</div></button><div class="detail" hidden></div></div>`;
 }

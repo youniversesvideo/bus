@@ -35,3 +35,9 @@ const LUGARES = [
   { n: 'Jardines del Prado de San Sebastián', t: 'Sevilla', la: 37.37963, lo: -5.98678, k: ['parque', 'pasear'], u: 'https://visitasevilla.es/wp-content/uploads/2024/08/ESP_RUTA-BICI-PARQUE-JARDINES-2023-.pptx_compressed.pdf', d: 'Jardines junto a la estación de autobuses del Prado, en una zona que se inundaba y donde nació la feria de ganado origen de la Feria de Abril.' },
   { n: 'Jardín de las Delicias', t: 'Sevilla', la: 37.36847, lo: -5.99100, k: ['parque', 'pasear', 'historia'], d: 'Jardín histórico junto al Parque de María Luisa y el río, tranquilo y con mucha sombra.' }
 ];
+
+// Sitios que no están (o no bien) en OpenStreetMap; entran en el buscador
+const EXTRA_POIS = [
+  { n: 'Monumento a Joselito el Gallo', c: 'Monumento', la: 37.33618, lo: -6.02648 },
+  { n: 'Mirador de la Cornisa del Aljarafe (Gelves)', c: 'Mirador', la: 37.34378, lo: -6.03052 }
+];

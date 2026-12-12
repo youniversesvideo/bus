@@ -74,7 +74,11 @@ function loadPois() { return POIS ||= fetch(DATA + 'pois.json').then(r => r.ok ?
   const iC = ix('Colegio'), iI = ix('Instituto'), iU = ix('Universidad');
   // En OpenStreetMap los institutos y algunas facultades están como «colegio»: se reclasifican por el nombre
   return { cats, p: d.p.map(([n, c, la, lo, ri, km]) => { if (c === iC || c === iI) { if (/\b(I\.?\s?E\.?\s?S\.?|Instituto|Educaci[oó]n Secundaria|Bachillerato|Formaci[oó]n Profesional|C\.?I\.?F\.?P)\b/i.test(n)) c = iI; else if (/\b(Facultad|Universidad|Escuela T[eé]cnica|E\.?T\.?S\.?I|Campus)\b/i.test(n)) c = iU; }
-    return { n, c, la: la / 1e5, lo: lo / 1e5, s: norm(n), ri, km }; }) }; }).catch(() => (POIS = null)); }
+    return { n, c, la: la / 1e5, lo: lo / 1e5, s: norm(n), ri, km }; }).concat((typeof EXTRA_POIS !== 'undefined' ? EXTRA_POIS : []).map(x => ({ n: x.n, c: ix(x.c), la: x.la, lo: x.lo, s: norm(x.n) }))), iMine: ix('Tus sitios') }; }).catch(() => (POIS = null)); }
+// Sitios que guarda la persona (lo que falta en el mapa: «iglesia de mi pueblo», «casa de mi madre»…)
+const mySites = () => store.get('sitios', []);
+function saveSite(n, la, lo) { const L = mySites().filter(x => norm(x.n) !== norm(n)); L.unshift({ n, la: +la.toFixed(5), lo: +lo.toFixed(5) }); store.set('sitios', L.slice(0, 50)); }
+function delSite(n) { store.set('sitios', mySites().filter(x => x.n !== n)); }
 // posición reciente sin esperar (solo si ya hay permiso)
 async function quickPos() {
   if (lastPos && Date.now() - lastPos.t < 600000) return lastPos;
@@ -98,6 +102,9 @@ async function searchPois(q, { limit = 8 } = {}) {
   const pos = town ? null : await quickPos();
   const ref = town || pos || { la: SEVILLA[0], lo: SEVILLA[1] }, maxD = town ? 3500 : 45000;
   const out = [];
+  const mine = mySites().map(x => ({ n: x.n, c: P.iMine, la: x.la, lo: x.lo, s: norm(x.n), mine: 1 }));
+  const qW = norm(q).split(' ').filter(w => w && !STOPW.has(w));
+  for (const p of mine) if (qW.length && qW.every(w => p.s.includes(w))) out.push({ p, d: dist(ref.la, ref.lo, p.la, p.lo), score: -1 });
   for (const p of P.p) {
     // vías verdes y corredores verdes valen para ir a pie y en bici
     if (catHit.size && !catHit.has(p.c) && !(p.ri != null && /v[ií]a verde|corredor verde/i.test(p.n) && P.cats.some((c, i) => catHit.has(i) && (c === 'Ruta en bici' || c === 'Sendero')))) continue;
@@ -109,7 +116,7 @@ async function searchPois(q, { limit = 8 } = {}) {
     out.push({ p, d, score: (nameWords.length && p.s.startsWith(nameWords[0]) ? 0 : 1) + (matched.length && !matched.some(m => p.s.includes(m)) ? 2 : 0) });
   }
   // por tipo: primero los que llevan el tipo en el nombre, y dentro, por cercanía
-  out.sort((a, b) => (catHit.size ? (a.score >= 2) - (b.score >= 2) : a.score - b.score) || a.d - b.d);
+  out.sort((a, b) => (b.p.mine || 0) - (a.p.mine || 0) || (catHit.size ? (a.score >= 2) - (b.score >= 2) : a.score - b.score) || a.d - b.d);
   const where = town ? `del centro de ${NET.nucleos[town.c]?.[0] || ''}` : pos ? 'de ti' : 'del centro de Sevilla';
   const res = out.slice(0, limit).map(({ p, d }) => { const isR = p.ri != null, cat = isR && /v[ií]a verde|corredor verde/i.test(p.n) ? 'Vía verde (a pie y en bici)' : P.cats[p.c];
     return { type: 'p', code: `p:${p.la.toFixed(5)},${p.lo.toFixed(5)}`, label: p.n || cat, sub: [p.n ? cat : '', isR && p.km ? `${String(p.km).replace('.', ',')} km` : '', `${isR ? 'empieza a ' : ''}${fmtDist(d)} ${where}`].filter(Boolean).join(' · '), ico: isR ? (cat === 'Sendero' ? '' + ic('hike') + '' : '' + ic('bike') + '') : '' + ic('pin') + '', la: p.la, lo: p.lo, ri: p.ri, km: p.km, cat }; });
@@ -180,7 +187,9 @@ function autocomplete(input, onPick, { withAddress = true, mapAll = false, pickM
     else if (e.key === 'Escape') box.hidden = true;
   });
   box.addEventListener('mousedown', async e => { e.preventDefault();
-    if (e.target.closest('.ac-pick')) { box.hidden = true; input.blur(); const p = await pickOnMap({ title: 'Mueve el mapa hasta el sitio' }); if (!p) return; const name = await placeName(p.la, p.lo); pick({ type: 'p', code: `p:${p.la.toFixed(5)},${p.lo.toFixed(5)}`, label: name === 'Mi casa' ? 'Punto del mapa' : name }); return; }
+    if (e.target.closest('.ac-pick')) { box.hidden = true; input.blur(); const typed = input.value.trim(); const p = await pickOnMap({ title: 'Mueve el mapa hasta el sitio', askName: true, name: typed.length > 2 ? typed : '' }); if (!p) return;
+      if (p.name) { saveSite(p.name, p.la, p.lo); toast('Guardado en tus sitios: ' + p.name); pick({ type: 'p', code: `p:${p.la.toFixed(5)},${p.lo.toFixed(5)}`, label: p.name }); return; }
+      const name = await placeName(p.la, p.lo); pick({ type: 'p', code: `p:${p.la.toFixed(5)},${p.lo.toFixed(5)}`, label: name === 'Mi casa' ? 'Punto del mapa' : name }); return; }
     const m = e.target.closest('.ac-map'); if (m) { location.hash = m.getAttribute('href'); return; } const b = e.target.closest('.ac-item'); if (b) pick(all()[+b.dataset.i]); });
   input.addEventListener('blur', () => setTimeout(() => box.hidden = true, 200));
 }
@@ -210,11 +219,11 @@ async function homeFromLocation(after) {
   try { toast('Buscando tu ubicación…'); const c = await locate(); await saveHomeAt(c.latitude, c.longitude); after?.(); } catch (e) { toast(e.message || 'No se pudo obtener tu ubicación'); }
 }
 // Elegir un punto en el mapa (casa, origen, destino…). Devuelve {la, lo} o null si se cancela.
-async function pickOnMap({ title = 'Mueve el mapa hasta el sitio', sub = 'El punto queda en el centro de la pantalla. Acércate todo lo que puedas.', ok = 'Elegir aquí', icon = 'pin', start = null } = {}) {
+async function pickOnMap({ title = 'Mueve el mapa hasta el sitio', sub = 'El punto queda en el centro de la pantalla. Acércate todo lo que puedas.', ok = 'Elegir aquí', icon = 'pin', start = null, askName = false, name = '' } = {}) {
   const L = await getLeaflet();
   return new Promise(resolve => {
     const wrap = document.createElement('div'); wrap.className = 'homepick';
-    wrap.innerHTML = `<div class="map mapfs hpmap"></div><div class="hpcross" aria-hidden="true">${ICON[icon]}</div><div class="followpanel"><div class="ftitle">${esc(title)}</div><div class="small muted" style="margin-top:2px">${esc(sub)}</div><div class="row" style="gap:6px;margin-top:10px"><button type="button" class="btn sm" data-a="x">Cancelar</button><button type="button" class="btn sm" data-a="loc">${ic('pin')} Ir a mi ubicación</button><button type="button" class="btn sm pri grow" data-a="ok">${esc(ok)}</button></div></div>`;
+    wrap.innerHTML = `<div class="map mapfs hpmap"></div><div class="hpcross" aria-hidden="true">${ICON[icon]}</div><div class="followpanel"><div class="ftitle">${esc(title)}</div><div class="small muted" style="margin-top:2px">${esc(sub)}</div>${askName ? `<input class="hpname" type="text" maxlength="60" placeholder="Ponle nombre para guardarlo (opcional)" value="${esc(name)}" style="width:100%;margin-top:8px">` : ''}<div class="row" style="gap:6px;margin-top:10px"><button type="button" class="btn sm" data-a="x">Cancelar</button><button type="button" class="btn sm" data-a="loc">${ic('pin')} Ir a mi ubicación</button><button type="button" class="btn sm pri grow" data-a="ok">${esc(ok)}</button></div></div>`;
     document.body.appendChild(wrap); document.body.classList.add('noscroll');
     const map = L.map($('.hpmap', wrap), { zoomControl: false }).setView(start || SEVILLA, start ? 17 : 13); tiles(L, map); L.control.zoom({ position: 'topright' }).addTo(map);
     if (!start) geoGranted().then(g => g && locate().then(c => map.setView([c.latitude, c.longitude], 16)).catch(() => { }));
@@ -223,7 +232,7 @@ async function pickOnMap({ title = 'Mueve el mapa hasta el sitio', sub = 'El pun
     wrap.addEventListener('click', async e => { const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
       if (a === 'x') close(null);
       else if (a === 'loc') { try { const c = await locate(); map.setView([c.latitude, c.longitude], 18); } catch (er) { toast(er.message || 'No se pudo obtener tu ubicación'); } }
-      else if (a === 'ok') { if (map.getZoom() < 15) { toast('Acércate más para marcar el sitio con precisión'); map.setZoom(16); return; } const c = map.getCenter(); close({ la: c.lat, lo: c.lng }); } });
+      else if (a === 'ok') { if (map.getZoom() < 15) { toast('Acércate más para marcar el sitio con precisión'); map.setZoom(16); return; } const c = map.getCenter(); close({ la: c.lat, lo: c.lng, name: ($('.hpname', wrap)?.value || '').trim() }); } });
   });
 }
 async function pickHomeOnMap(after) {
