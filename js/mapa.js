@@ -107,7 +107,7 @@ async function viewMapa(q, rid) {
     history.replaceState(null, '', '#/mapa?' + qs({ s: title }));
     const mk = [];
     list.forEach((it, k) => { const m = L.marker([it.la, it.lo], { icon: pin(k + 1, it.ri != null ? (it.cat !== 'Sendero' ? '#1a73e8' : '#0b7a55') : '#c2185b') }).addTo(nearLayer)
-      .bindPopup(`<b>${k + 1}. ${esc(it.label)}</b><br><span class="small">${esc(it.sub)}</span><br><a href="${go(it)}">Cómo llegar ›</a>${it.ri != null ? ` · <a href="#" data-ruta="${k}">Ver ruta</a>` : ''}`); mk.push(m); });
+      .bindPopup(`<b>${k + 1}. ${esc(it.label)}</b><br><span class="small">${esc(it.sub)}</span><br><a href="${go(it)}">Cómo llegar ›</a> · ${saveBtn(it.label, it.la, it.lo)}${it.ri != null ? ` · <a href="#" data-ruta="${k}">Ver ruta</a>` : ''}`); mk.push(m); });
     $('#lninfo').innerHTML = `<div class="maphint nearlist"><div class="row" style="gap:8px;align-items:center"><b class="grow">${list.length} resultados: ${esc(title)}</b><button class="btn sm nearx" id="nearx" type="button" aria-label="Cerrar">✕</button></div><div class="list">${list.map((it, k) => `<div class="li manyrow" data-k="${k}"><span class="nearnum" style="background:${it.ri != null ? (it.cat !== 'Sendero' ? '#1a73e8' : '#0b7a55') : '#c2185b'}">${k + 1}</span><span class="grow"><span class="title">${esc(it.label)}</span><span class="sub">${esc(it.sub)}</span></span><a class="btn sm" href="${go(it)}">Cómo llegar ›</a></div>`).join('')}</div></div>`;
     $('#nearx').onclick = closePanel;
     $$('.manyrow').forEach(r => r.onclick = e => { if (e.target.closest('a')) return; const it = list[+r.dataset.k]; if (it.ri != null) return showRuta(it); map.setView([it.la, it.lo], 16); mk[+r.dataset.k].openPopup(); });
@@ -179,7 +179,7 @@ async function viewMapa(q, rid) {
       if (++n > 600) break;
       (z >= 14 ? L.marker([p.la, p.lo], { icon: L.divIcon({ className: '', html: `<div class="poipin" style="background:${catColor(cat)}">${catIcon(cat)}</div>`, iconSize: [24, 24], iconAnchor: [12, 12] }) })
         : L.circleMarker([p.la, p.lo], { radius: 5, weight: 2, color: '#fff', fillColor: catColor(cat), fillOpacity: .95 })).addTo(poiLayer)
-        .bindPopup(`<b>${esc(p.n || cat)}</b><br><span class="small">${esc(cat)}</span><br><a href="#/ruta?${qs({ d: `p:${p.la.toFixed(5)},${p.lo.toFixed(5)}`, dl: p.n || cat })}">Cómo llegar ›</a>`);
+        .bindPopup(`<b>${esc(p.n || cat)}</b><br><span class="small">${esc(cat)}</span><br><a href="#/ruta?${qs({ d: `p:${p.la.toFixed(5)},${p.lo.toFixed(5)}`, dl: p.n || cat })}">Cómo llegar ›</a>${p.n ? ' · ' + saveBtn(p.n, p.la, p.lo) : ''}`);
     }
     if (rutasOn) { const R = await loadRutas(); (R.r || []).forEach((r, i) => { const multi = /v[ií]a verde|corredor verde/i.test(r.n); if (!(multi || poiSel.has(r.k === 'bici' ? 'Ruta en bici' : 'Sendero'))) return;
       r.s.forEach(seg => L.polyline(seg.map(([a, c]) => [a / 1e5, c / 1e5]), { color: r.k === 'bici' || multi ? '#1a73e8' : '#2e7d32', weight: 4, opacity: .8 }).addTo(rutaLayer)

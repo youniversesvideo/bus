@@ -79,6 +79,11 @@ function loadPois() { return POIS ||= fetch(DATA + 'pois.json').then(r => r.ok ?
 const mySites = () => store.get('sitios', []);
 function saveSite(n, la, lo) { const L = mySites().filter(x => norm(x.n) !== norm(n)); L.unshift({ n, la: +la.toFixed(5), lo: +lo.toFixed(5) }); store.set('sitios', L.slice(0, 50)); }
 function delSite(n) { store.set('sitios', mySites().filter(x => x.n !== n)); }
+const isSite = n => mySites().some(x => norm(x.n) === norm(n));
+const saveBtn = (n, la, lo, cls = '') => `<a href="#" class="${cls}" data-save="${esc(n)}" data-la="${(+la).toFixed(5)}" data-lo="${(+lo).toFixed(5)}">${isSite(n) ? '★ Guardado' : '☆ Guardar'}</a>`;
+// ☆ Guardar en cualquier sitio (fichas de ideas, mapa…): alterna entre guardar y quitar de «Tus sitios»
+document.addEventListener('click', e => { const a = e.target.closest('[data-save]'); if (!a) return; e.preventDefault();
+  const n = a.dataset.save; if (isSite(n)) { delSite(n); a.textContent = '☆ Guardar'; toast('Quitado de tus sitios'); } else { saveSite(n, +a.dataset.la, +a.dataset.lo); a.textContent = '★ Guardado'; toast('Guardado en tus sitios (pestaña Más)'); } });
 // posición reciente sin esperar (solo si ya hay permiso)
 async function quickPos() {
   if (lastPos && Date.now() - lastPos.t < 600000) return lastPos;
@@ -202,7 +207,7 @@ async function openLugares(tema) {
     const code = l => `p:${l.la.toFixed(5)},${l.lo.toFixed(5)}`;
     return `<div class="chips ideachips" style="margin-bottom:8px">${LUGARES_TEMAS.map(([kk, t, icn]) => `<button type="button" class="chipbtn${kk === k ? ' on' : ''}" data-t="${kk}">${ic(icn)} ${esc(t)}</button>`).join('')}</div>
       <div class="list">${list.map(l => `<div class="li lugar"><span class="grow"><span class="title">${esc(l.n)}</span><span class="sub">${esc(l.t)} · ${fmtDist(Math.round(l.dd))} ${pos ? 'de ti' : 'del centro de Sevilla'}</span><span class="small" style="display:block;margin-top:3px">${esc(l.d)}</span>
-        <span class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><a class="btn sm pri" href="#/ruta?${qs({ d: code(l), dl: l.n })}">Cómo llegar ›</a><a class="btn sm" href="#/mapa?${qs({ c: code(l), cl: l.n })}">${ic('map')} Mapa</a>${l.u ? `<a class="btn sm" href="${esc(l.u)}" target="_blank" rel="noopener">${ic('link')} Fuente oficial</a>` : ''}</span></span></div>`).join('')}</div>
+        <span class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><a class="btn sm pri" href="#/ruta?${qs({ d: code(l), dl: l.n })}">Cómo llegar ›</a><a class="btn sm" href="#/mapa?${qs({ c: code(l), cl: l.n })}">${ic('map')} Mapa</a>${l.u ? `<a class="btn sm" href="${esc(l.u)}" target="_blank" rel="noopener">${ic('link')} Fuente oficial</a>` : ''}${saveBtn(l.n, l.la, l.lo, 'btn sm')}</span></span></div>`).join('')}</div>
       <div class="tiny muted" style="margin-top:8px">Selección de Ruta Verde. Antes de ir, consulta horarios y si alguno es de pago en su web oficial.</div>`;
   };
   const bg = openSheet('Ideas para salir', draw(T[0]));
