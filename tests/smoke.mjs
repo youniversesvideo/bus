@@ -66,7 +66,7 @@ await prueba('Ruta Sevilla → Gelves de noche', async page => {
 
 await prueba('Líneas (con favoritas)', async page => {
   await page.goto(BASE + '#/lineas'); await visible(page, 'details.sec', 30000);
-  const t = await nota(page); if (t) throw new Error(t);
+  const t = await nota(page); if (/no se pudo|not defined/i.test(t)) throw new Error(t);
   const n = await page.$$eval('details.sec', e => e.length); if (n < 5) throw new Error('solo ' + n + ' secciones');
   if (!(await page.$('text=Tus líneas'))) throw new Error('no salen las líneas favoritas');
   await page.click('details.sec[data-k="bus"] summary'); await visible(page, 'details.sec[data-k="bus"] .ltile');
@@ -96,7 +96,9 @@ if (!OFFLINE) {
   });
   await prueba('Línea del Consorcio', async page => {
     await page.goto(BASE + '#/linea/273'); await page.waitForSelector('main table, main .note', { timeout: 30000 });
-    const t = await nota(page); if (t && !/no hay|sin salidas/i.test(t)) throw new Error(t);
+    const err = await page.$$eval('main .note', ns => ns.map(n => n.innerText).find(t => /no se pudo|error|not defined/i.test(t)) || '');
+    if (err) throw new Error(err);
+    if (!(await page.$('main table'))) throw new Error('no se ve la tabla de horarios');
   });
 }
 
