@@ -145,8 +145,17 @@ function planVia(D, A, V, B, stay, from, n) {
   }
   return [...seen.values()].sort((a, b) => a.dep - b.dep);
 }
+// Sentido común: fuera las combinaciones enrevesadas si hay otra más sencilla que llega casi igual
+// (p. ej. TUSSAM + metro + bus + 26 min andando, cuando bus + metro llega antes con un transbordo menos)
+function sensible(list) {
+  const legs = j => j.parts ? j.parts.flatMap(p => p.j.legs) : j.legs;
+  const rides = j => legs(j).filter(l => l.type === 'ride').length, endWalk = j => { const l = legs(j).at(-1); return l?.type === 'walk' ? l.w || 0 : 0; };
+  const out = list.filter(j => !list.some(k => k !== j && rides(k) < rides(j) && k.arr <= j.arr + 6 * (rides(j) - rides(k)) && k.dep >= j.dep - 20)
+    && !(rides(j) >= 3 && endWalk(j) >= 20 && list.some(k => k !== j && rides(k) < 3)));
+  return out.length ? out : list;
+}
 function searchTrips(D, A, B, V, stay, t, mode, n = 5) {
-  const run = (from, k, horizon) => V ? planVia(D, A, V, B, stay, from, k) : Router.plan(NET, D, A.access, B.access, from, { options: k, horizon });
+  const run = (from, k, horizon) => sensible(V ? planVia(D, A, V, B, stay, from, k) : Router.plan(NET, D, A.access, B.access, from, { options: k, horizon }));
   if (mode !== 'llegar') return run(t, n, 300);
   // «Llegar antes de»: buscar hacia atrás y quedarse con las que llegan a tiempo, las que salen más tarde
   let ok = [];

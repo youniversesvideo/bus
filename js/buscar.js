@@ -193,7 +193,7 @@ async function openLugares(tema) {
     const code = l => `p:${l.la.toFixed(5)},${l.lo.toFixed(5)}`;
     return `<div class="chips ideachips" style="margin-bottom:8px">${LUGARES_TEMAS.map(([kk, t, icn]) => `<button type="button" class="chipbtn${kk === k ? ' on' : ''}" data-t="${kk}">${ic(icn)} ${esc(t)}</button>`).join('')}</div>
       <div class="list">${list.map(l => `<div class="li lugar"><span class="grow"><span class="title">${esc(l.n)}</span><span class="sub">${esc(l.t)} · ${fmtDist(Math.round(l.dd))} ${pos ? 'de ti' : 'del centro de Sevilla'}</span><span class="small" style="display:block;margin-top:3px">${esc(l.d)}</span>
-        <span class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><a class="btn sm pri" href="#/ruta?${qs({ d: code(l), dl: l.n })}">Cómo llegar ›</a><a class="btn sm" href="#/mapa?${qs({ c: code(l), cl: l.n })}">${ic('map')} Mapa</a></span></span></div>`).join('')}</div>
+        <span class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><a class="btn sm pri" href="#/ruta?${qs({ d: code(l), dl: l.n })}">Cómo llegar ›</a><a class="btn sm" href="#/mapa?${qs({ c: code(l), cl: l.n })}">${ic('map')} Mapa</a>${l.u ? `<a class="btn sm" href="${esc(l.u)}" target="_blank" rel="noopener">${ic('link')} Fuente oficial</a>` : ''}</span></span></div>`).join('')}</div>
       <div class="tiny muted" style="margin-top:8px">Selección de Ruta Verde. Antes de ir, consulta horarios y si alguno es de pago en su web oficial.</div>`;
   };
   const bg = openSheet('Ideas para salir', draw(T[0]));
