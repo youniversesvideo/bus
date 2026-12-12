@@ -1,0 +1,53 @@
+name: Pruebas y publicación
+
+# Los cambios se suben a la rama «dev». Aquí se pasan las pruebas automáticas (tests/smoke.mjs)
+# y, solo si todas salen bien, se pasan a «main», que es la rama que publica GitHub Pages.
+# Si algo falla, no se publica nada y GitHub avisa por correo.
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publicar
+  cancel-in-progress: false
+
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Instalar el navegador de pruebas
+        run: npm i --no-save --no-package-lock playwright@1.49.1 && npx playwright install --with-deps chromium
+
+      - name: Pasar las pruebas
+        run: node tests/smoke.mjs
+
+      - name: Guardar capturas de los fallos
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturas-de-fallos
+          path: tests/fallo-*.png
+          if-no-files-found: ignore
+
+      - name: Publicar (pasar dev a main)
+        if: github.ref == 'refs/heads/dev'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git checkout -B main origin/main
+          git merge --no-edit "${GITHUB_SHA}"
+          git push origin main

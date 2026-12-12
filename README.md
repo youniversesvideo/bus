@@ -38,7 +38,9 @@ Para forzar una actualización: pestaña **Actions** → «Actualizar datos de h
 ## Estructura
 
 - `index.html`: estructura de la página y estilos.
-- `app.js`: la aplicación.
+- `js/`: la aplicación, dividida por partes (base, buscar, navegacion, ruta, lineas, mapa, vistas, arranque). Se cargan en ese orden.
+- `lugares.js`: lugares recomendados (ideas para salir).
+- `tests/`: pruebas automáticas que se pasan antes de publicar.
 - `router.js`: el planificador de rutas (algoritmo RAPTOR, se ejecuta en el móvil).
 - `tools/gtfs-core.js`: procesa los GTFS.
 - `tools/build-data.mjs`: los descarga y escribe `data/`.
@@ -49,3 +51,11 @@ Para forzar una actualización: pestaña **Actions** → «Actualizar datos de h
 - Los horarios son los **programados**, no en tiempo real.
 - Los transbordos andando se estiman en línea recta corregida, a unos 4,5 km/h.
 - Esta app **no es oficial**. Ante cualquier duda, consulta https://siu.ctas.ctan.es o llama al 955 038 665.
+
+## Cómo se publica
+
+1. Los cambios se suben a la rama `dev`.
+2. La acción **Pruebas y publicación** (`.github/workflows/pruebas.yml`) abre la web en un navegador y recorre las pantallas principales (`tests/smoke.mjs`): portada, rutas de día y de noche, Líneas, Paradas, Mapa, Más e inglés.
+3. Solo si todas las pruebas salen bien, los cambios pasan a `main` y GitHub Pages los publica. Si algo falla, no se publica nada y quedan capturas de pantalla del fallo en la acción.
+
+Para pasar las pruebas en tu ordenador: `npm i --no-save playwright && npx playwright install chromium && node tests/smoke.mjs`.
